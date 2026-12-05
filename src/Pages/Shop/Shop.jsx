@@ -2,17 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import ProductCard from '../../Components/ProductCard/ProductCard'
 import { supabase } from '../../utils/supabase'
+import { parseListField } from '../../utils/products'
 import { isTimeoutError, withRequestTimeout } from '../../utils/request'
 import { stripRichText } from '../../utils/richText'
 import './shop.css'
 
 const normalizeCategory = (category) => category?.trim().toLowerCase() || ''
-
-const parseListField = (value) => {
-  if (Array.isArray(value)) return value.map(String).filter(Boolean)
-  if (!value) return []
-  return String(value).split(',').map((item) => item.trim()).filter(Boolean)
-}
 
 const getProductCategories = (product) => parseListField(product.categories || product.category)
 

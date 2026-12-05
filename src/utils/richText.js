@@ -94,7 +94,7 @@ export const stripRichText = (value) => {
   if (!value) return "";
 
   if (typeof DOMParser === "undefined") {
-    return String(value).replace(/<[^>]*>/g, " ");
+    return String(value).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
   }
 
   const parser = new DOMParser();

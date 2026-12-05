@@ -1,32 +1,10 @@
 import './product-card.css'
 import { NavLink } from 'react-router-dom'
-
-const PRODUCT_PLACEHOLDER_IMAGE = "/product-placeholder.svg"
-
-const parseListField = (value) => {
-  if (Array.isArray(value)) return value.filter(Boolean)
-  if (!value) return []
-  return String(value).split(',').map((item) => item.trim()).filter(Boolean)
-}
-
-const getVariantDisplayPrice = (variant) => {
-  const discountPrice = Number(variant.discount_price)
-  const price = Number(variant.price)
-  const availablePrices = [price, discountPrice].filter((value) => (
-    Number.isFinite(value) && value > 0
-  ))
-
-  return availablePrices.length ? Math.min(...availablePrices) : null
-}
-
-const getLowestVariantPrice = (variants) => {
-  const prices = variants
-    .filter((variant) => variant.is_active !== false)
-    .map(getVariantDisplayPrice)
-    .filter((price) => price !== null)
-
-  return prices.length ? Math.min(...prices) : 0
-}
+import {
+  getLowestVariantPrice,
+  parseListField,
+  PRODUCT_PLACEHOLDER_IMAGE,
+} from '../../utils/products'
 
 function ProductCard({ product, onClick }) {
   const variants = product.product_variants || []

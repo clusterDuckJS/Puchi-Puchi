@@ -87,14 +87,14 @@ serve(async (request) => {
   const serviceClient = createClient(supabaseUrl, supabaseServiceRoleKey)
   let orderResult = await serviceClient
     .from("orders")
-    .select("id, total_amount, cashfree_order_id")
+    .select("id, status, total_amount, cashfree_order_id, paid_at, inventory_deducted_at")
     .eq("cashfree_order_id", cashfreeOrderId)
     .maybeSingle()
 
   if (!orderResult.data && !orderResult.error && taggedOrderId) {
     orderResult = await serviceClient
       .from("orders")
-      .select("id, total_amount, cashfree_order_id")
+      .select("id, status, total_amount, cashfree_order_id, paid_at, inventory_deducted_at")
       .eq("id", taggedOrderId)
       .maybeSingle()
   }
@@ -138,13 +138,16 @@ serve(async (request) => {
     return jsonResponse({ error: "Webhook payment amount does not match the local order." }, 400)
   }
 
+  const paidUpdate: Record<string, unknown> = { ...paymentUpdate }
+
+  if (order.status === "pending") {
+    paidUpdate.status = "paid"
+    paidUpdate.paid_at = order.paid_at || getPaymentTime(payload?.data?.payment?.payment_time)
+  }
+
   const { error: paidOrderError } = await serviceClient
     .from("orders")
-    .update({
-      ...paymentUpdate,
-      status: "paid",
-      paid_at: getPaymentTime(payload?.data?.payment?.payment_time),
-    })
+    .update(paidUpdate)
     .eq("id", order.id)
 
   if (paidOrderError) {
@@ -152,22 +155,26 @@ serve(async (request) => {
     return jsonResponse({ error: "Could not mark the local order as paid." }, 500)
   }
 
-  const { error: orderNumberError } = await serviceClient.rpc("assign_order_number", {
-    target_order_id: order.id,
-  })
+  if (order.status !== "cancelled" && order.status !== "canceled") {
+    const { error: orderNumberError } = await serviceClient.rpc("assign_order_number", {
+      target_order_id: order.id,
+    })
 
-  if (orderNumberError) {
-    console.error("Cashfree order number assignment error:", orderNumberError)
-    return jsonResponse({ error: "Could not assign an order number." }, 500)
-  }
+    if (orderNumberError) {
+      console.error("Cashfree order number assignment error:", orderNumberError)
+      return jsonResponse({ error: "Could not assign an order number." }, 500)
+    }
 
-  const { error: stockError } = await serviceClient.rpc("deduct_order_stock", {
-    target_order_id: order.id,
-  })
+    if (!order.inventory_deducted_at) {
+      const { error: stockError } = await serviceClient.rpc("deduct_order_stock", {
+        target_order_id: order.id,
+      })
 
-  if (stockError) {
-    console.error("Cashfree stock deduction error:", stockError)
-    return jsonResponse({ error: "Could not reserve order stock." }, 500)
+      if (stockError) {
+        console.error("Cashfree stock deduction error:", stockError)
+        return jsonResponse({ error: "Could not reserve order stock." }, 500)
+      }
+    }
   }
 
   return jsonResponse({ received: true, payment_status: paymentStatus })

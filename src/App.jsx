@@ -2,9 +2,11 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import Header from './Components/Header/Header'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Footer from './Components/Footer/Footer';
+import { STORE_PAUSED } from './utils/siteStatus';
 import { supabase } from './utils/supabase';
 
 const Home = lazy(() => import('./Pages/Home/Home'));
+const Paused = lazy(() => import('./Pages/Paused/Paused'));
 const Shop = lazy(() => import('./Pages/Shop/Shop'));
 const About = lazy(() => import('./Pages/About/About'));
 const Faq = lazy(() => import('./Pages/Faq/Faq'));
@@ -50,6 +52,11 @@ function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const isAdminRoute = location.pathname.startsWith("/admin");
+  const isPausedLandingRoute = STORE_PAUSED &&
+    !isAdminRoute &&
+    location.pathname !== "/profile" &&
+    location.pathname !== "/payment-status";
+  const showSiteChrome = !isAdminRoute && !isPausedLandingRoute;
   const sessionUserId = session?.user?.id ?? null;
   const hasLoadedCurrentProfile = Boolean(sessionUserId && profile?.id === sessionUserId);
   const isCheckingAdminAccess = authLoading || Boolean(sessionUserId && profileLoading && !hasLoadedCurrentProfile);
@@ -194,7 +201,7 @@ function App() {
     <>
       <ScrollToTop />
 
-      {!isAdminRoute && (
+      {showSiteChrome && (
         <Header
           key={session?.user?.id ?? "guest"}
           user={session?.user}
@@ -204,29 +211,52 @@ function App() {
 
       <Suspense fallback={<PageLoading />}>
         <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/product/:productKey" element={<ProductDetails />} />
-          <Route path="/about" element={<About />} />
-          <Route path="/shop" element={<Shop />} />
-          <Route path="/cart" element={<Cart />} />
-          <Route path="/payment-status" element={<PaymentStatus />} />
-          <Route path="/reviews/*" element={<Navigate to="/shop" replace />} />
-          <Route path="/gallery" element={<Gallery />} />
-          <Route path="/faq" element={<Faq />} />
-          <Route
-            path="/profile"
-            element={
-              session?.user ? (
-                <Profile
-                  user={session.user}
-                  profile={profile}
-                  onProfileUpdated={setProfile}
-                />
-              ) : (
-                <AuthForm />
-              )
-            }
-          />
+          {STORE_PAUSED ? (
+            <>
+              <Route path="/" element={<Paused />} />
+              <Route path="/payment-status" element={<PaymentStatus />} />
+              <Route
+                path="/profile"
+                element={
+                  session?.user ? (
+                    <Profile
+                      user={session.user}
+                      profile={profile}
+                      onProfileUpdated={setProfile}
+                    />
+                  ) : (
+                    <AuthForm />
+                  )
+                }
+              />
+            </>
+          ) : (
+            <>
+              <Route path="/" element={<Home />} />
+              <Route path="/product/:productKey" element={<ProductDetails />} />
+              <Route path="/about" element={<About />} />
+              <Route path="/shop" element={<Shop />} />
+              <Route path="/cart" element={<Cart />} />
+              <Route path="/payment-status" element={<PaymentStatus />} />
+              <Route path="/reviews/*" element={<Navigate to="/shop" replace />} />
+              <Route path="/gallery" element={<Gallery />} />
+              <Route path="/faq" element={<Faq />} />
+              <Route
+                path="/profile"
+                element={
+                  session?.user ? (
+                    <Profile
+                      user={session.user}
+                      profile={profile}
+                      onProfileUpdated={setProfile}
+                    />
+                  ) : (
+                    <AuthForm />
+                  )
+                }
+              />
+            </>
+          )}
           <Route
             path="/admin/login"
             element={
@@ -255,10 +285,11 @@ function App() {
               )
             }
           />
+          {STORE_PAUSED && <Route path="*" element={<Navigate to="/" replace />} />}
         </Routes>
       </Suspense>
 
-      {!isAdminRoute && <Footer />}
+      {showSiteChrome && <Footer />}
     </>
   );
 }

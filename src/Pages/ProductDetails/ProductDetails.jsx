@@ -1,40 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import './product-details.css'
 import { NavLink, useNavigate, useParams } from 'react-router-dom'
-import { LuArrowLeft, LuHeart, LuImagePlus, LuMinus, LuPlus, LuSearch, LuSend, LuShoppingBag, LuStar, LuX } from 'react-icons/lu'
+import { LuArrowLeft, LuHeart, LuImagePlus, LuMinus, LuPlus, LuSend, LuShoppingBag, LuStar, LuX } from 'react-icons/lu'
 import { supabase } from '../../utils/supabase'
 import ProductCard from '../../Components/ProductCard/ProductCard'
-import { addItemToCart, CUSTOM_BASE_FEE, formatCartPrice, getCurrentUserId, GIFT_BOX_FEE, uploadCustomOrderImage } from '../../utils/cart'
+import { addItemToCart, CUSTOM_BASE_FEE, deleteCustomOrderImage, formatCartPrice, getCurrentUserId, GIFT_BOX_FEE, uploadCustomOrderImage } from '../../utils/cart'
+import { getLowestPricedVariant, parseListField, PRODUCT_PLACEHOLDER_IMAGE } from '../../utils/products'
 import { isTimeoutError, withRequestTimeout } from '../../utils/request'
 import { sanitizeRichText } from '../../utils/richText'
 import { deleteReviewImage, uploadReviewImage } from '../../utils/reviews'
+import { isProductWishlisted, toggleWishlistProduct } from '../../utils/wishlist'
+
+const AuthForm = lazy(() => import('../../Components/Auth/AuthForm'))
+const AuthModal = lazy(() => import('../../Components/Auth/AuthModal'))
 
 const CUSTOM_IMAGE_MAX_BYTES = 15 * 1024 * 1024
 const CUSTOM_BASE_TEXT_MAX_LENGTH = 40
-const PRODUCT_PLACEHOLDER_IMAGE = "/product-placeholder.svg"
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-
-const parseListField = (value) => {
-  if (Array.isArray(value)) return value.map(String).filter(Boolean)
-  if (!value) return []
-  return String(value).split(',').map((item) => item.trim()).filter(Boolean)
-}
-
-const getVariantPrice = (variant) => {
-  const discountPrice = Number(variant?.discount_price)
-  if (Number.isFinite(discountPrice) && discountPrice > 0) return discountPrice
-
-  const regularPrice = Number(variant?.price)
-  return Number.isFinite(regularPrice) && regularPrice >= 0
-    ? regularPrice
-    : Number.POSITIVE_INFINITY
-}
-
-const getLowestPricedVariant = (variants) => variants.reduce((lowestVariant, variant) => (
-  !lowestVariant || getVariantPrice(variant) < getVariantPrice(lowestVariant)
-    ? variant
-    : lowestVariant
-), null)
 
 const createBlankReviewForm = () => ({
   reviewer_first_name: "",
@@ -287,7 +269,6 @@ function ProductDetails() {
   const [quantity, setQuantity] = useState(1)
   const [selectedVariantId, setSelectedVariantId] = useState(null)
   const [selectedImageIndex, setSelectedImageIndex] = useState(0)
-  const [variantSearch, setVariantSearch] = useState("")
   const [loading, setLoading] = useState(true)
   const [productError, setProductError] = useState("")
   const [isAddingToCart, setIsAddingToCart] = useState(false)
@@ -299,6 +280,9 @@ function ProductDetails() {
   const [customNameOption, setCustomNameOption] = useState("none")
   const [customBaseText, setCustomBaseText] = useState("")
   const [includeProductBox, setIncludeProductBox] = useState(false)
+  const [isWishlisted, setIsWishlisted] = useState(false)
+  const [isTogglingWishlist, setIsTogglingWishlist] = useState(false)
+  const [openAuth, setOpenAuth] = useState(false)
 
   useEffect(() => {
     let isCurrent = true
@@ -386,7 +370,6 @@ function ProductDetails() {
 
     setSelectedVariantId(lowestPricedVariant?.id || null)
     setSelectedImageIndex(0)
-    setVariantSearch("")
     setQuantity(1)
     setCustomImageFile(null)
     setCustomImagePreview("")
@@ -395,6 +378,36 @@ function ProductDetails() {
     setCustomBaseText("")
     setIncludeProductBox(false)
   }, [product])
+
+  useEffect(() => {
+    let isCurrent = true
+
+    const loadWishlistStatus = async () => {
+      if (!product?.id) {
+        if (isCurrent) setIsWishlisted(false)
+        return
+      }
+
+      try {
+        const userId = await getCurrentUserId()
+        if (!userId || !isCurrent) {
+          if (isCurrent) setIsWishlisted(false)
+          return
+        }
+
+        const wishlisted = await isProductWishlisted({ userId, productId: product.id })
+        if (isCurrent) setIsWishlisted(wishlisted)
+      } catch (error) {
+        console.error("Wishlist lookup error:", error)
+      }
+    }
+
+    loadWishlistStatus()
+
+    return () => {
+      isCurrent = false
+    }
+  }, [product?.id])
 
   useEffect(() => {
     let isCurrent = true
@@ -455,18 +468,6 @@ function ProductDetails() {
   }
 
   const variants = (product.product_variants || []).filter((item) => item.is_active !== false)
-  const variantSearchTerm = variantSearch.trim().toLowerCase()
-  const filteredVariants = variantSearchTerm
-    ? variants.filter((item) => {
-      const searchableText = [
-        item.name,
-        item.price && `${(item.price / 100).toLocaleString("en-IN")}`,
-        item.discount_price && `${(item.discount_price / 100).toLocaleString("en-IN")}`,
-      ].filter(Boolean).join(" ").toLowerCase()
-
-      return searchableText.includes(variantSearchTerm)
-    })
-    : variants
   const defaultVariant = getLowestPricedVariant(variants) || getLowestPricedVariant(product.product_variants || [])
   const variant = variants.find((item) => item.id === selectedVariantId) || defaultVariant
   const price = variant?.discount_price || variant?.price || 0
@@ -490,9 +491,35 @@ function ProductDetails() {
   const stockCount = Number(variant?.stock ?? 0)
   const hasStock = stockCount > 0
   const canAddToCart = Boolean(variant?.id) && hasStock && !isAddingToCart
-  const isMadeJustForYou = categories.some((category) => (
+  const isMadeJustForYou = product.is_custom === true || categories.some((category) => (
     category.toLowerCase().replace(/[^a-z0-9]/g, "").includes("madejustforyou")
   ))
+
+  const handleToggleWishlist = async () => {
+    if (!product?.id || isTogglingWishlist) return
+
+    setCartMessage("")
+    setCartError("")
+    setIsTogglingWishlist(true)
+
+    try {
+      const userId = await getCurrentUserId()
+
+      if (!userId) {
+        setOpenAuth(true)
+        return
+      }
+
+      const nextState = await toggleWishlistProduct({ userId, productId: product.id })
+      setIsWishlisted(nextState)
+      setCartMessage(nextState ? "Saved to your wishlist." : "Removed from your wishlist.")
+    } catch (error) {
+      console.error("Wishlist toggle error:", error)
+      setCartError(error.message || "We could not update your wishlist right now.")
+    } finally {
+      setIsTogglingWishlist(false)
+    }
+  }
 
   const handleAddToCart = async () => {
     setCartMessage("")
@@ -530,18 +557,21 @@ function ProductDetails() {
     }
 
     setIsAddingToCart(true)
+    let uploadedCustomImagePath = ""
 
     try {
       const userId = await getCurrentUserId()
 
       if (!userId) {
-        navigate("/profile")
+        setOpenAuth(true)
         return
       }
 
-      const customImageUrl = isMadeJustForYou
+      const uploadedCustomImage = isMadeJustForYou
         ? await uploadCustomOrderImage({ file: customImageFile, userId })
         : null
+
+      uploadedCustomImagePath = uploadedCustomImage?.path || ""
 
       await addItemToCart({
         userId,
@@ -549,7 +579,7 @@ function ProductDetails() {
         variantId: variant.id,
         quantity,
         price,
-        customImageUrl,
+        customImageUrl: uploadedCustomImage?.publicUrl || null,
         whatsappNumber: isMadeJustForYou ? whatsAppNumber : "",
         customBaseText: selectedNameOption !== "none" ? customBaseText : "",
         customBaseFee: customNameFee,
@@ -562,6 +592,13 @@ function ProductDetails() {
       setCustomImagePreview("")
       setWhatsAppNumber("")
     } catch (error) {
+      if (uploadedCustomImagePath) {
+        try {
+          await deleteCustomOrderImage(uploadedCustomImagePath)
+        } catch (cleanupError) {
+          console.error("Custom upload cleanup error:", cleanupError)
+        }
+      }
       console.error("Add to cart error:", error)
       setCartError(error.message || "We could not add this item to your cart.")
     } finally {
@@ -686,59 +723,34 @@ function ProductDetails() {
                   <small>{variants.length} available</small>
                 </div>
 
-                {/* <label className="variant-search" htmlFor="variantSearch">
-                  <LuSearch aria-hidden="true" />
-                  <input
-                    id="variantSearch"
-                    type="search"
-                    value={variantSearch}
-                    onChange={(event) => setVariantSearch(event.target.value)}
-                    placeholder="Search variants"
-                    autoComplete="off"
-                  />
-                </label> */}
-
                 <div className="variant-options" role="listbox" aria-label="Product variants">
-                  {filteredVariants.length > 0 ? (
-                    filteredVariants.map((item) => {
-                      const itemPrice = item.discount_price || item.price || 0
-                      const isSelected = item.id === variant?.id
+                  {variants.map((item) => {
+                    const itemPrice = item.discount_price || item.price || 0
+                    const isSelected = item.id === variant?.id
 
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          className={`variant-option${isSelected ? " selected" : ""}`}
-                          onClick={() => {
-                            setSelectedVariantId(item.id)
-                            setSelectedImageIndex(0)
-                            setQuantity(1)
-                            setCartMessage("")
-                            setCartError("")
-                          }}
-                          role="option"
-                          aria-selected={isSelected}
-                        >
-                          <span>{item.name || "Standard"}</span>
-                          <strong>{`\u20b9${(itemPrice / 100).toLocaleString("en-IN")}`}</strong>
-                        </button>
-                      )
-                    })
-                  ) : (
-                    <p className="variant-empty">No variants match your search.</p>
-                  )}
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`variant-option${isSelected ? " selected" : ""}`}
+                        onClick={() => {
+                          setSelectedVariantId(item.id)
+                          setSelectedImageIndex(0)
+                          setQuantity(1)
+                          setCartMessage("")
+                          setCartError("")
+                        }}
+                        role="option"
+                        aria-selected={isSelected}
+                      >
+                        <span>{item.name || "Standard"}</span>
+                        <strong>{`\u20b9${(itemPrice / 100).toLocaleString("en-IN")}`}</strong>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             )}
-
-            {/* <div className="detail-card">
-              <h6>Details</h6>
-              <ul>
-                {details.map((detail) => (
-                  <li key={detail}>{detail}</li>
-                ))}
-              </ul>
-            </div> */}
 
             {(isMadeJustForYou || hasNameOptions) && (
               <div className="custom-upload-card">
@@ -924,7 +936,14 @@ function ProductDetails() {
               >
                 <LuShoppingBag /> {isAddingToCart ? "Adding..." : "Add to Cart"}
               </button>
-              <button className="wishlist-button" type="button" aria-label="Add to wishlist">
+              <button
+                className={`wishlist-button${isWishlisted ? " active" : ""}`}
+                type="button"
+                aria-label={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
+                aria-pressed={isWishlisted}
+                onClick={handleToggleWishlist}
+                disabled={isTogglingWishlist}
+              >
                 <LuHeart />
               </button>
             </div>
@@ -954,6 +973,26 @@ function ProductDetails() {
           </div>
         )}
       </section>
+
+      {openAuth && (
+        <Suspense fallback={null}>
+          <AuthModal isOpen={openAuth} onClose={() => setOpenAuth(false)}>
+            <AuthForm
+              initialMode="login"
+              onAuthSuccess={async () => {
+                setOpenAuth(false)
+                if (product?.id) {
+                  const userId = await getCurrentUserId()
+                  if (userId) {
+                    const wishlisted = await isProductWishlisted({ userId, productId: product.id }).catch(() => false)
+                    setIsWishlisted(wishlisted)
+                  }
+                }
+              }}
+            />
+          </AuthModal>
+        </Suspense>
+      )}
     </div>
   )
 }

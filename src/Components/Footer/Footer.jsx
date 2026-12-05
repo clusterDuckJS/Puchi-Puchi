@@ -41,7 +41,7 @@ function Footer() {
       </div>
 
       <div className="footer-bottom">
-        <small>&copy; 2024 Puchi Puchi. All rights reserved.</small>
+        <small>&copy; {new Date().getFullYear()} Puchi Puchi. All rights reserved.</small>
         <small>Made with <span aria-hidden="true">&hearts;</span> in India</small>
       </div>
     </footer>

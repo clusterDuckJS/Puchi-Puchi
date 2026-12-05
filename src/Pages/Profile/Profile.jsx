@@ -18,7 +18,8 @@ import {
   LuWandSparkles,
 } from "react-icons/lu";
 import { NavLink, useNavigate } from "react-router-dom";
-import { formatCartPrice, parseCartListField } from "../../utils/cart";
+import { formatCartPrice, GIFT_BOX_FEE, parseCartListField } from "../../utils/cart";
+import { getLowestVariantPrice, PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products";
 import {
   formatOrderStatus,
   formatOrderNumber,
@@ -31,10 +32,10 @@ import {
   ORDER_STAGE_OPTIONS,
 } from "../../utils/orders";
 import { isTimeoutError, withRequestTimeout } from "../../utils/request";
+import { STORE_PAUSED } from "../../utils/siteStatus";
 import { supabase } from "../../utils/supabase";
+import { fetchWishlistProducts, toggleWishlistProduct, WISHLIST_UPDATED_EVENT } from "../../utils/wishlist";
 import "./profile.css";
-
-const PRODUCT_PLACEHOLDER_IMAGE = "/product-placeholder.svg";
 
 const ORDER_STEPS = [
   { ...ORDER_STAGE_OPTIONS[0], icon: LuCircleCheck },
@@ -147,7 +148,9 @@ function OrdersTab({ orders, loading, error }) {
         <LuBox />
         <h3>No orders yet</h3>
         <p>Your handmade chibi orders will appear here once checkout is complete.</p>
-        <NavLink to="/shop">Shop Figurines</NavLink>
+        <NavLink to={STORE_PAUSED ? "/" : "/shop"}>
+          {STORE_PAUSED ? "Back to Home" : "Shop Figurines"}
+        </NavLink>
       </div>
     );
   }
@@ -198,10 +201,10 @@ function OrdersTab({ orders, loading, error }) {
                           {customUpload?.base_text && (
                             <small>
                               {customUpload.custom_text_type === "name_plate" ? "Name plate" : "Name"}: {customUpload.base_text}
-                              {customUpload.base_fee - (customUpload.product_box ? 15000 : 0) ? ` (+${formatCartPrice(customUpload.base_fee - (customUpload.product_box ? 15000 : 0))})` : ""}
+                              {customUpload.base_fee - (customUpload.product_box ? GIFT_BOX_FEE : 0) ? ` (+${formatCartPrice(customUpload.base_fee - (customUpload.product_box ? GIFT_BOX_FEE : 0))})` : ""}
                             </small>
                           )}
-                          {customUpload?.product_box && <small>Product box (+{formatCartPrice(15000)})</small>}
+                          {customUpload?.product_box && <small>Product box (+{formatCartPrice(GIFT_BOX_FEE)})</small>}
                       {(customUploadStatus || customUploadNotes) && (
                         <div className="profile-custom-update">
                           {customUploadStatus && <strong>Custom request: {customUploadStatus}</strong>}
@@ -454,6 +457,10 @@ function Profile({ user, profile, onProfileUpdated }) {
   const [addressSaveError, setAddressSaveError] = useState("");
   const [addressSaveSuccess, setAddressSaveSuccess] = useState("");
   const [isSavingAddress, setIsSavingAddress] = useState(false);
+  const [wishlistProducts, setWishlistProducts] = useState([]);
+  const [wishlistLoading, setWishlistLoading] = useState(true);
+  const [wishlistError, setWishlistError] = useState("");
+  const [removingWishlistId, setRemovingWishlistId] = useState("");
 
   useEffect(() => {
     setFirstName(profile?.first_name ?? "");
@@ -611,6 +618,52 @@ function Profile({ user, profile, onProfileUpdated }) {
   useEffect(() => {
     loadAddresses();
   }, [loadAddresses]);
+
+  const loadWishlist = useCallback(async () => {
+    setWishlistLoading(true);
+    setWishlistError("");
+
+    try {
+      const savedProducts = await withRequestTimeout(fetchWishlistProducts(user.id));
+      setWishlistProducts(savedProducts);
+    } catch (error) {
+      console.error("Profile wishlist error:", error);
+      setWishlistProducts([]);
+      setWishlistError(
+        isTimeoutError(error)
+          ? "Your wishlist is taking too long to load. Please refresh in a moment."
+          : "We could not load your wishlist right now.",
+      );
+    } finally {
+      setWishlistLoading(false);
+    }
+  }, [user.id]);
+
+  useEffect(() => {
+    loadWishlist();
+    window.addEventListener(WISHLIST_UPDATED_EVENT, loadWishlist);
+
+    return () => {
+      window.removeEventListener(WISHLIST_UPDATED_EVENT, loadWishlist);
+    };
+  }, [loadWishlist]);
+
+  const removeFromWishlist = async (productId) => {
+    if (!productId || removingWishlistId) return;
+
+    setRemovingWishlistId(productId);
+    setWishlistError("");
+
+    try {
+      await toggleWishlistProduct({ userId: user.id, productId });
+      setWishlistProducts((current) => current.filter((product) => product.id !== productId));
+    } catch (error) {
+      console.error("Wishlist remove error:", error);
+      setWishlistError(error.message || "We could not update your wishlist right now.");
+    } finally {
+      setRemovingWishlistId("");
+    }
+  };
 
   const resetAddressForm = (clearMessages = true) => {
     setAddressForm(createBlankAddressForm());
@@ -852,12 +905,70 @@ function Profile({ user, profile, onProfileUpdated }) {
             )}
 
             {activeTab === "wishlist" && (
-              <div className="profile-empty-state">
-                <LuHeart />
-                <h2>Wishlist</h2>
-                <p>Save favorites from the shop and they will wait here for later.</p>
-                <NavLink to="/shop">Browse Shop</NavLink>
-              </div>
+              <>
+                <div className="profile-panel-heading">
+                  <h2>Wishlist</h2>
+                  <span>{wishlistProducts.length} saved</span>
+                </div>
+
+                {wishlistLoading && <p className="profile-state-card">Loading wishlist...</p>}
+                {!wishlistLoading && wishlistError && <p className="profile-state-card text-error">{wishlistError}</p>}
+
+                {!wishlistLoading && !wishlistError && wishlistProducts.length === 0 && (
+                  <div className="profile-empty-state">
+                    <LuHeart />
+                    <h3>No saved figurines yet</h3>
+                    <p>Tap the heart on any product page to save your favorites here.</p>
+                    <NavLink to={STORE_PAUSED ? "/" : "/shop"}>
+                      {STORE_PAUSED ? "Back to Home" : "Browse Shop"}
+                    </NavLink>
+                  </div>
+                )}
+
+                {!wishlistLoading && !wishlistError && wishlistProducts.length > 0 && (
+                  <div className="profile-wishlist-grid">
+                    {wishlistProducts.map((product) => {
+                      const variants = product.product_variants || [];
+                      const activeVariants = variants.filter((variant) => variant.is_active !== false);
+                      const firstVariant = activeVariants[0] || variants[0];
+                      const image = parseCartListField(firstVariant?.image_urls || firstVariant?.image_url)[0] ||
+                        product.image_url ||
+                        PRODUCT_PLACEHOLDER_IMAGE;
+                      const minPrice = getLowestVariantPrice(variants);
+
+                      return (
+                        <article className="profile-wishlist-card" key={product.id}>
+                          <img src={image} alt={product.name} />
+                          <div className="profile-wishlist-info">
+                            <h3>{product.name}</h3>
+                            <strong>
+                              {activeVariants.length > 1
+                                ? `From ${formatCartPrice(minPrice)}`
+                                : formatCartPrice(minPrice)}
+                            </strong>
+                            <div className="profile-wishlist-actions">
+                              {!STORE_PAUSED && (
+                                <NavLink to={`/product/${product.slug || product.id}`}>
+                                  View Details
+                                </NavLink>
+                              )}
+                              <button
+                                type="button"
+                                className="danger"
+                                disabled={removingWishlistId === product.id}
+                                onClick={() => removeFromWishlist(product.id)}
+                              >
+                                <LuTrash2 />
+                                <span>{removingWishlistId === product.id ? "Removing..." : "Remove"}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
             )}
 
             {activeTab === "addresses" && (

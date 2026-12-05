@@ -3,6 +3,7 @@ import { LuLogOut, LuMenu, LuSearch, LuShoppingBag, LuUser, LuX } from "react-ic
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import LOGO from "../../assets/puchi_logo_tran.svg";
 import { CART_UPDATED_EVENT, getCartItemCount } from "../../utils/cart";
+import { STORE_PAUSED } from "../../utils/siteStatus";
 import { supabase } from "../../utils/supabase";
 import "./header.css";
 
@@ -15,14 +16,21 @@ function Header({ profile, user }) {
   const [openAuth, setOpenAuth] = useState(false);
   const [authMode, setAuthMode] = useState("login");
   const [openMenu, setOpenMenu] = useState(false);
-  const [openSearch, setOpenSearch] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchDraft, setSearchDraft] = useState(null);
+  const [openSearchInput, setOpenSearchInput] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const searchInputRef = useRef(null);
   const firstName = profile?.first_name || user?.user_metadata?.first_name;
+  const shopSearchQuery = location.pathname === "/shop"
+    ? (new URLSearchParams(location.search).get("search") || "")
+    : "";
+  const searchQuery = searchDraft !== null ? searchDraft : shopSearchQuery;
+  const openSearch = openSearchInput || Boolean(shopSearchQuery);
 
   useEffect(() => {
+    if (STORE_PAUSED) return undefined;
+
     let isCurrent = true;
 
     const refreshCartCount = async () => {
@@ -85,21 +93,10 @@ function Header({ profile, user }) {
   }, [user?.id]);
 
   useEffect(() => {
-    if (openSearch) {
+    if (openSearchInput) {
       searchInputRef.current?.focus();
     }
-  }, [openSearch]);
-
-  useEffect(() => {
-    if (location.pathname !== "/shop") return;
-
-    const query = new URLSearchParams(location.search).get("search") || "";
-    setSearchQuery(query);
-
-    if (query) {
-      setOpenSearch(true);
-    }
-  }, [location.pathname, location.search]);
+  }, [openSearchInput]);
 
   const closeMobileMenu = () => {
     setOpenMenu(false);
@@ -124,18 +121,19 @@ function Header({ profile, user }) {
     const query = searchQuery.trim();
 
     if (!query) {
-      setOpenSearch(true);
+      setOpenSearchInput(true);
       searchInputRef.current?.focus();
       return;
     }
 
+    setSearchDraft(null);
     navigateToSearch(query);
     closeMobileMenu();
   };
 
   const handleSearchButtonClick = () => {
     if (!openSearch) {
-      setOpenSearch(true);
+      setOpenSearchInput(true);
       return;
     }
 
@@ -146,14 +144,18 @@ function Header({ profile, user }) {
       return;
     }
 
+    setSearchDraft(null);
     navigateToSearch(query);
     closeMobileMenu();
   };
 
   const handleSearchChange = (event) => {
     const nextQuery = event.target.value;
-    setSearchQuery(nextQuery);
-    navigateToSearch(nextQuery, { replace: location.pathname === "/shop" });
+    setSearchDraft(nextQuery);
+
+    if (location.pathname === "/shop") {
+      navigateToSearch(nextQuery, { replace: true });
+    }
   };
 
   const handleLogout = async () => {
@@ -174,64 +176,75 @@ function Header({ profile, user }) {
 
   return (
     <>
-      <header className={`site-header ${openSearch ? "search-open" : ""}`}>
-        <img className="logo" src={LOGO} alt="Puchi Puchi Logo" />
+      <header className={`site-header ${openSearch ? "search-open" : ""} ${STORE_PAUSED ? "paused-header" : ""}`}>
+        <NavLink to="/" className="logo-link" aria-label="Puchi Puchi Home" onClick={closeMobileMenu}>
+          <img className="logo" src={LOGO} alt="Puchi Puchi Logo" />
+        </NavLink>
 
-        <button
-          className="mobile-menu-btn"
-          type="button"
-          aria-label={openMenu ? "Close menu" : "Open menu"}
-          aria-expanded={openMenu}
-          onClick={() => setOpenMenu((isOpen) => !isOpen)}
-        >
-          {openMenu ? <LuX /> : <LuMenu />}
-        </button>
+        {!STORE_PAUSED && (
+          <button
+            className="mobile-menu-btn"
+            type="button"
+            aria-label={openMenu ? "Close menu" : "Open menu"}
+            aria-expanded={openMenu}
+            onClick={() => setOpenMenu((isOpen) => !isOpen)}
+          >
+            {openMenu ? <LuX /> : <LuMenu />}
+          </button>
+        )}
 
-        <div className={`header-menu ${openMenu ? "open" : ""}`}>
-          <nav className="header-links">
-            <NavLink to="/" end className="nav-link" onClick={closeMobileMenu}>
-              Home
-            </NavLink>
-            <NavLink to="/shop" className="nav-link" onClick={closeMobileMenu}>
-              Shop
-            </NavLink>
-            <NavLink to="/gallery" className="nav-link" onClick={closeMobileMenu}>
-              Gallery
-            </NavLink>
-            <NavLink to="/about" className="nav-link" onClick={closeMobileMenu}>
-              About
-            </NavLink>
-            <NavLink to="/faq" className="nav-link" onClick={closeMobileMenu}>
-              FAQ
-            </NavLink>
-          </nav>
+        <div className={`header-menu ${STORE_PAUSED ? "paused-menu" : ""} ${openMenu ? "open" : ""}`}>
+          {!STORE_PAUSED ? (
+            <nav className="header-links">
+              <NavLink to="/" end className="nav-link" onClick={closeMobileMenu}>
+                Home
+              </NavLink>
+              <NavLink to="/shop" className="nav-link" onClick={closeMobileMenu}>
+                Shop
+              </NavLink>
+              <NavLink to="/gallery" className="nav-link" onClick={closeMobileMenu}>
+                Gallery
+              </NavLink>
+              <NavLink to="/about" className="nav-link" onClick={closeMobileMenu}>
+                About
+              </NavLink>
+              <NavLink to="/faq" className="nav-link" onClick={closeMobileMenu}>
+                FAQ
+              </NavLink>
+            </nav>
+          ) : (
+            <div className="header-paused-spacer" aria-hidden="true" />
+          )}
 
           <div className="header-account">
-            <form className={`header-search ${openSearch ? "open" : ""}`} onSubmit={submitSearch}>
-              {openSearch && (
-                <input
-                  ref={searchInputRef}
-                  type="search"
-                  value={searchQuery}
-                  onChange={handleSearchChange}
-                  placeholder="Search products"
-                  aria-label="Search products"
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      setOpenSearch(false);
-                    }
-                  }}
-                />
-              )}
-              <button
-                className="header-icon-btn"
-                type="button"
-                aria-label={openSearch ? "Submit search" : "Search"}
-                onClick={handleSearchButtonClick}
-              >
-                <LuSearch />
-              </button>
-            </form>
+            {!STORE_PAUSED && (
+              <form className={`header-search ${openSearch ? "open" : ""}`} onSubmit={submitSearch}>
+                {openSearch && (
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    value={searchQuery}
+                    onChange={handleSearchChange}
+                    placeholder="Search products"
+                    aria-label="Search products"
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        setOpenSearchInput(false);
+                        setSearchDraft(null);
+                      }
+                    }}
+                  />
+                )}
+                <button
+                  className="header-icon-btn"
+                  type="button"
+                  aria-label={openSearch ? "Submit search" : "Search"}
+                  onClick={handleSearchButtonClick}
+                >
+                  <LuSearch />
+                </button>
+              </form>
+            )}
 
             {user ? (
               <>
@@ -268,21 +281,28 @@ function Header({ profile, user }) {
                 >
                   Sign Up
                 </button>
-                <button className="header-icon-btn" type="button" aria-label="Account">
+                <button
+                  className="header-icon-btn"
+                  type="button"
+                  aria-label="Account"
+                  onClick={() => openAuthModal("login")}
+                >
                   <LuUser />
                 </button>
               </>
             )}
 
-            <NavLink
-              to="/cart"
-              className="header-icon-btn cart-btn"
-              aria-label="Cart"
-              onClick={closeMobileMenu}
-            >
-              <LuShoppingBag />
-              {cartCount > 0 && <span className="cart-count">{cartCount}</span>}
-            </NavLink>
+            {!STORE_PAUSED && (
+              <NavLink
+                to="/cart"
+                className="header-icon-btn cart-btn"
+                aria-label="Cart"
+                onClick={closeMobileMenu}
+              >
+                <LuShoppingBag />
+                {cartCount > 0 && <span className="cart-count">{cartCount}</span>}
+              </NavLink>
+            )}
           </div>
         </div>
       </header>

@@ -6,7 +6,7 @@ function Hero() {
   const navigate = useNavigate()
 
   const handleCustomChibiClick = () => {
-    window.location.assign("https://puchipuchi.in/product/personalized-funko-pop-single")
+    navigate("/product/personalized-funko-pop-single")
   }
 
   return (

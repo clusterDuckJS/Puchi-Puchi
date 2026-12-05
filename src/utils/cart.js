@@ -1,17 +1,31 @@
+import { convertImageToWebp } from "./images"
+import { parseListField } from "./products"
 import { supabase } from "./supabase"
 
 export const CART_UPDATED_EVENT = "puchi-cart-updated"
 export const CUSTOM_BASE_FEE = 10000
 export const GIFT_BOX_FEE = 15000
+export const INSURANCE_AMOUNT = 10000
+export const PRIORITY_CRAFTING_MULTIPLIER = 0.5
+export const FREE_STANDARD_SHIPPING_THRESHOLD = 100000
+
+export const SHIPPING_OPTIONS = {
+  standard: {
+    label: "Standard Delivery",
+    subtitle: "3-6 days",
+    price: 8000,
+  },
+  priority: {
+    label: "Priority Delivery",
+    subtitle: "2-3 days",
+    price: 20000,
+  },
+}
 
 export const formatCartPrice = (amount = 0) =>
   `\u20b9${((amount || 0) / 100).toLocaleString("en-IN")}`
 
-export const parseCartListField = (value) => {
-  if (Array.isArray(value)) return value.map(String).filter(Boolean)
-  if (!value) return []
-  return String(value).split(",").map((item) => item.trim()).filter(Boolean)
-}
+export const parseCartListField = parseListField
 
 export const notifyCartUpdated = () => {
   if (typeof window !== "undefined") {
@@ -175,17 +189,25 @@ export const addItemToCart = async ({
 
   let cartItem = null
 
-  if (!hasCustomUpload && !normalizedBaseText && !addProductBox) {
-    const { data: existingItem, error: itemError } = await supabase
+  if (!hasCustomUpload && !normalizedWhatsAppNumber && !normalizedBaseText && !addProductBox) {
+    const { data: matchingItems, error: itemError } = await supabase
       .from("order_items")
-      .select("id, quantity")
+      .select(`
+        id,
+        quantity,
+        custom_uploads (
+          id
+        )
+      `)
       .eq("order_id", order.id)
       .eq("product_id", productId)
       .eq("variant_id", variantId)
-      .limit(1)
-      .maybeSingle()
 
     if (itemError) throw itemError
+
+    const existingItem = (matchingItems || []).find(
+      (item) => !item.custom_uploads || item.custom_uploads.length === 0,
+    )
 
     if (existingItem) {
       const { data, error } = await supabase
@@ -269,15 +291,23 @@ export const uploadCustomOrderImage = async ({ file, userId }) => {
     throw new Error("Image must be 15MB or smaller.")
   }
 
-  const extension = file.name.split(".").pop()?.toLowerCase() || "jpg"
+  let fileToUpload = file
+
+  try {
+    fileToUpload = await convertImageToWebp(file)
+  } catch {
+    // Keep original file for formats like HEIC/HEIF that the browser cannot decode.
+  }
+
+  const extension = fileToUpload.name.split(".").pop()?.toLowerCase() || "jpg"
   const safeName = `${crypto.randomUUID()}.${extension}`
   const filePath = `${userId}/${safeName}`
 
   const { error } = await supabase.storage
     .from("custom-uploads")
-    .upload(filePath, file, {
+    .upload(filePath, fileToUpload, {
       cacheControl: "3600",
-      contentType: file.type,
+      contentType: fileToUpload.type || file.type,
       upsert: false,
     })
 
@@ -287,7 +317,16 @@ export const uploadCustomOrderImage = async ({ file, userId }) => {
     .from("custom-uploads")
     .getPublicUrl(filePath)
 
-  return data.publicUrl
+  return {
+    path: filePath,
+    publicUrl: data.publicUrl,
+  }
+}
+
+export const deleteCustomOrderImage = async (path) => {
+  if (!path) return
+
+  await supabase.storage.from("custom-uploads").remove([path])
 }
 
 export const getCartItemCount = async (userId) => {

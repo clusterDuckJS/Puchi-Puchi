@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { NavLink, useSearchParams } from "react-router-dom"
-import { LuCircleAlert, LuCircleCheck, LuLoaderCircle } from "react-icons/lu"
+import { LuCircleAlert, LuCircleCheck, LuLoaderCircle, LuRefreshCw } from "react-icons/lu"
 import { notifyCartUpdated } from "../../utils/cart"
 import { isTimeoutError, withRequestTimeout } from "../../utils/request"
+import { STORE_PAUSED } from "../../utils/siteStatus"
 import { supabase } from "../../utils/supabase"
 import "./payment-status.css"
 
@@ -31,53 +32,43 @@ function PaymentStatus() {
   const [errorMessage, setErrorMessage] = useState("")
   const orderId = searchParams.get("order_id")
 
-  useEffect(() => {
-    let isCurrent = true
-
-    const verifyPayment = async () => {
-      if (!orderId) {
-        setErrorMessage("We could not find a Cashfree order id in this return link.")
-        setLoading(false)
-        return
-      }
-
-      try {
-        const { data, error } = await withRequestTimeout(supabase.functions.invoke("verify-cashfree-order", {
-          body: { orderId },
-        }))
-
-        if (error) throw error
-
-        if (isCurrent) {
-          setResult(data)
-
-          if (data?.order_status === "PAID") {
-            notifyCartUpdated()
-          }
-        }
-      } catch (error) {
-        console.error("Payment verification error:", error)
-
-        if (isCurrent) {
-          setErrorMessage(
-            isTimeoutError(error)
-              ? "Payment verification is taking too long. Please refresh in a moment."
-              : error.message || "We could not verify this payment."
-          )
-        }
-      } finally {
-        if (isCurrent) {
-          setLoading(false)
-        }
-      }
+  const verifyPayment = useCallback(async () => {
+    if (!orderId) {
+      setErrorMessage("We could not find a Cashfree order id in this return link.")
+      setLoading(false)
+      return
     }
 
-    verifyPayment()
+    setLoading(true)
+    setErrorMessage("")
 
-    return () => {
-      isCurrent = false
+    try {
+      const { data, error } = await withRequestTimeout(supabase.functions.invoke("verify-cashfree-order", {
+        body: { orderId },
+      }))
+
+      if (error) throw error
+
+      setResult(data)
+
+      if (data?.order_status === "PAID") {
+        notifyCartUpdated()
+      }
+    } catch (error) {
+      console.error("Payment verification error:", error)
+      setErrorMessage(
+        isTimeoutError(error)
+          ? "Payment verification is taking too long. Please refresh in a moment."
+          : error.message || "We could not verify this payment."
+      )
+    } finally {
+      setLoading(false)
     }
   }, [orderId])
+
+  useEffect(() => {
+    verifyPayment()
+  }, [verifyPayment])
 
   const copy = result
     ? statusCopy[result.order_status] || {
@@ -85,6 +76,10 @@ function PaymentStatus() {
       message: `Cashfree returned status: ${result.order_status || "unknown"}.`,
       tone: "pending",
     }
+    : null
+
+  const formattedOrderNumber = result?.order_number
+    ? `#${String(result.order_number).padStart(4, "0")}`
     : null
 
   return (
@@ -115,12 +110,38 @@ function PaymentStatus() {
             )}
             <h1>{copy.title}</h1>
             <p>{copy.message}</p>
+            {(formattedOrderNumber || result?.order_amount) && (
+              <div className="payment-status-meta">
+                {formattedOrderNumber && <span>Order {formattedOrderNumber}</span>}
+                {result?.order_amount && <span>Amount: ₹{Number(result.order_amount).toLocaleString("en-IN")}</span>}
+              </div>
+            )}
           </>
         )}
 
         <div className="payment-status-actions">
-          <NavLink to="/shop">Continue Shopping</NavLink>
-          <NavLink to="/cart">Back to Cart</NavLink>
+          {!loading && result?.order_status === "PAID" ? (
+            <>
+              <NavLink to="/profile">View My Orders</NavLink>
+              <NavLink to={STORE_PAUSED ? "/" : "/shop"}>
+                {STORE_PAUSED ? "Back to Home" : "Continue Shopping"}
+              </NavLink>
+            </>
+          ) : (
+            <>
+              {!loading && orderId && (
+                <button type="button" onClick={verifyPayment}>
+                  <LuRefreshCw /> Check Again
+                </button>
+              )}
+              <NavLink to={STORE_PAUSED ? "/" : "/shop"}>
+                {STORE_PAUSED ? "Back to Home" : "Continue Shopping"}
+              </NavLink>
+              <NavLink to={STORE_PAUSED ? "/profile" : "/cart"}>
+                {STORE_PAUSED ? "My Profile" : "Back to Cart"}
+              </NavLink>
+            </>
+          )}
         </div>
       </section>
     </main>

@@ -564,9 +564,18 @@
     font-size: 1.2rem;
 }
 
-.wishlist-button:hover {
+.wishlist-button:hover,
+.wishlist-button.active {
     border-color: var(--color-primary);
     color: var(--color-primary);
+}
+
+.wishlist-button.active {
+    background: #fff1ee;
+}
+
+.wishlist-button.active svg {
+    fill: var(--color-primary);
 }
 
 .cart-feedback {

@@ -11,45 +11,54 @@ import {
 import {
   fetchCart,
   formatCartPrice,
+  FREE_STANDARD_SHIPPING_THRESHOLD,
   getCurrentUserId,
+  GIFT_BOX_FEE,
+  INSURANCE_AMOUNT,
   parseCartListField,
+  PRIORITY_CRAFTING_MULTIPLIER,
   removeCartItem,
+  SHIPPING_OPTIONS,
   updateCartItemQuantity,
 } from "../../utils/cart"
 import { getFunctionErrorMessage, openCashfreeCheckout } from "../../utils/cashfree"
+import { PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products"
 import { isTimeoutError, withRequestTimeout } from "../../utils/request"
 import { supabase } from "../../utils/supabase"
 import "./cart.css"
 
-const SHIPPING_OPTIONS = {
-  standard: {
-    label: "Standard Delivery",
-    subtitle: "3-6 days",
-    price: 8000,
-  },
-  priority: {
-    label: "Priority Delivery",
-    subtitle: "2-3 days",
-    price: 20000,
-  },
-}
+const CHECKOUT_PREFS_KEY = "puchi-checkout-prefs"
 
-const INSURANCE_AMOUNT = 10000
-const PRODUCT_PLACEHOLDER_IMAGE = "/product-placeholder.svg"
-const PRIORITY_CRAFTING_MULTIPLIER = 0.5
-const FREE_STANDARD_SHIPPING_THRESHOLD = 100000
+const readCheckoutPrefs = () => {
+  if (typeof window === "undefined") {
+    return { shippingMethod: "standard", hasInsurance: false, craftingSpeed: "standard" }
+  }
+
+  try {
+    const raw = window.sessionStorage.getItem(CHECKOUT_PREFS_KEY)
+    const parsed = raw ? JSON.parse(raw) : {}
+    return {
+      shippingMethod: parsed.shippingMethod === "priority" ? "priority" : "standard",
+      hasInsurance: parsed.hasInsurance === true,
+      craftingSpeed: parsed.craftingSpeed === "priority" ? "priority" : "standard",
+    }
+  } catch {
+    return { shippingMethod: "standard", hasInsurance: false, craftingSpeed: "standard" }
+  }
+}
 
 function Cart() {
   const navigate = useNavigate()
+  const [initialPrefs] = useState(readCheckoutPrefs)
   const [userId, setUserId] = useState(null)
   const [order, setOrder] = useState(null)
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [busyItemId, setBusyItemId] = useState("")
   const [errorMessage, setErrorMessage] = useState("")
-  const [shippingMethod, setShippingMethod] = useState("standard")
-  const [hasInsurance, setHasInsurance] = useState(false)
-  const [craftingSpeed, setCraftingSpeed] = useState("standard")
+  const [shippingMethod, setShippingMethod] = useState(initialPrefs.shippingMethod)
+  const [hasInsurance, setHasInsurance] = useState(initialPrefs.hasInsurance)
+  const [craftingSpeed, setCraftingSpeed] = useState(initialPrefs.craftingSpeed)
   const [isCheckingOut, setIsCheckingOut] = useState(false)
   const [addresses, setAddresses] = useState([])
   const [selectedAddressId, setSelectedAddressId] = useState("")
@@ -136,6 +145,17 @@ function Cart() {
     loadAddresses(userId)
   }, [loadAddresses, userId])
 
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(
+        CHECKOUT_PREFS_KEY,
+        JSON.stringify({ shippingMethod, hasInsurance, craftingSpeed }),
+      )
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }, [shippingMethod, hasInsurance, craftingSpeed])
+
   const subtotal = useMemo(
     () => items.reduce((sum, item) => sum + (item.quantity || 0) * (item.price || 0), 0),
     [items],
@@ -167,7 +187,11 @@ function Cart() {
       await loadCart()
     } catch (error) {
       console.error("Cart quantity error:", error)
-      setErrorMessage("We could not update that item.")
+      setErrorMessage(
+        isTimeoutError(error)
+          ? "Updating your cart is taking too long. Please try again."
+          : error.message || "We could not update that item.",
+      )
     } finally {
       setBusyItemId("")
     }
@@ -187,7 +211,11 @@ function Cart() {
       await loadCart()
     } catch (error) {
       console.error("Cart remove error:", error)
-      setErrorMessage("We could not remove that item.")
+      setErrorMessage(
+        isTimeoutError(error)
+          ? "Removing that item is taking too long. Please try again."
+          : error.message || "We could not remove that item.",
+      )
     } finally {
       setBusyItemId("")
     }
@@ -310,10 +338,10 @@ function Cart() {
                           {customUpload?.base_text && (
                             <span className="cart-custom-base">
                               {customUpload.custom_text_type === "name_plate" ? "Name plate" : "Name"}: {customUpload.base_text}
-                              {customUpload.base_fee - (customUpload.product_box ? 15000 : 0) ? ` (+${formatCartPrice(customUpload.base_fee - (customUpload.product_box ? 15000 : 0))})` : ""}
+                              {customUpload.base_fee - (customUpload.product_box ? GIFT_BOX_FEE : 0) ? ` (+${formatCartPrice(customUpload.base_fee - (customUpload.product_box ? GIFT_BOX_FEE : 0))})` : ""}
                             </span>
                           )}
-                          {customUpload?.product_box && <span className="cart-custom-base">Product box (+{formatCartPrice(15000)})</span>}
+                          {customUpload?.product_box && <span className="cart-custom-base">Product box (+{formatCartPrice(GIFT_BOX_FEE)})</span>}
                           <p>{formatCartPrice(item.price)}</p>
 
                           <div className="cart-quantity-stepper" aria-label="Quantity selector">

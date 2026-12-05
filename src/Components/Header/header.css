@@ -17,6 +17,12 @@ header.site-header {
     }
 }
 
+.site-header .logo-link {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+}
+
 .site-header .logo {
     padding: 0.28rem;
     /* border: 2px solid #231519; */
@@ -406,5 +412,29 @@ header.site-header {
 
     .signup-btn {
         padding-inline: 0.8rem;
+    }
+}
+
+@media screen and (max-width: 768px) {
+    header.site-header.paused-header {
+        grid-template-columns: auto 1fr;
+    }
+
+    .header-menu.paused-menu {
+        display: contents;
+    }
+
+    .header-paused-spacer {
+        display: none;
+    }
+
+    .header-menu.paused-menu .header-account {
+        justify-content: flex-end;
+        padding-top: 0;
+        border-top: 0;
+    }
+
+    .header-menu.paused-menu .user-greeting {
+        flex: 0 0 auto;
     }
 }

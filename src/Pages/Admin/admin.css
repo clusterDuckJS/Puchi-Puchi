@@ -1701,3 +1701,58 @@
     justify-content: flex-start;
   }
 }
+
+.admin-tracking-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.admin-tracking-saved {
+  color: var(--color-success);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.admin-product-toolbar {
+  flex-wrap: wrap;
+}
+
+.admin-product-status-filter {
+  min-height: 40px;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid rgb(221 95 137 / 16%);
+  border-radius: 999px;
+  background: #fffdf9;
+  color: #352026;
+  font-weight: 700;
+}
+
+.admin-product-card.is-inactive {
+  opacity: 0.78;
+}
+
+.admin-product-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.admin-product-meta-row p {
+  margin-top: 0;
+}
+
+.admin-product-badge-inactive {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: #f3e2e5;
+  color: #7a5360;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.admin-product-actions button.restore {
+  color: var(--color-success);
+}

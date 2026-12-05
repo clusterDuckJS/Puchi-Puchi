@@ -5,7 +5,7 @@ import LOGO from "../../assets/puchi_logo_tran.svg";
 import { supabase } from "../../utils/supabase";
 import "./auth.css";
 
-function AuthForm({ initialMode = "login", onAuthSuccess }) {
+function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
   const navigate = useNavigate();
   const [isLogin, setIsLogin] = useState(initialMode !== "signup");
   const [firstName, setFirstName] = useState("");
@@ -36,8 +36,12 @@ function AuthForm({ initialMode = "login", onAuthSuccess }) {
 
       if (error) setAuthError(error.message);
       else {
-        onAuthSuccess?.();
-        navigate("/");
+        if (onAuthSuccess) {
+          onAuthSuccess();
+        }
+        if (redirectTo) {
+          navigate(redirectTo);
+        }
       }
     } else {
       if (password !== confirmPassword) {
@@ -61,8 +65,12 @@ function AuthForm({ initialMode = "login", onAuthSuccess }) {
 
       if (error) setAuthError(error.message);
       else if (data.session) {
-        onAuthSuccess?.();
-        navigate("/");
+        if (onAuthSuccess) {
+          onAuthSuccess();
+        }
+        if (redirectTo) {
+          navigate(redirectTo);
+        }
       } else {
         setAuthError("Account created. Please check your email to confirm your signup.");
       }
@@ -75,10 +83,14 @@ function AuthForm({ initialMode = "login", onAuthSuccess }) {
     setAuthError("");
     setIsGoogleSubmitting(true);
 
+    const oauthRedirect = redirectTo
+      ? `${window.location.origin}${redirectTo.startsWith("/") ? redirectTo : `/${redirectTo}`}`
+      : window.location.href;
+
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${window.location.origin}/`,
+        redirectTo: oauthRedirect,
       },
     });
 

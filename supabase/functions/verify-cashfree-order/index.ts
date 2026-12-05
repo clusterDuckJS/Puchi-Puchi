@@ -62,17 +62,75 @@ serve(async (request) => {
   }
 
   const supabaseOrderId = cashfreeData.order_tags?.supabase_order_id
-  const orderStatus = cashfreeData.order_status
+  const orderStatus = String(cashfreeData.order_status || "").toUpperCase()
   const syncWarnings: string[] = []
+  let localOrderNumber: number | null = null
+  let localStatus: string | null = null
 
-  if (supabaseOrderId && orderStatus === "PAID") {
-    const serviceClient = createClient(supabaseUrl, supabaseServiceRoleKey)
-    const { data: updatedOrder, error: updateError } = await serviceClient
+  const serviceClient = createClient(supabaseUrl, supabaseServiceRoleKey)
+  let orderResult = await serviceClient
+    .from("orders")
+    .select("id, status, total_amount, cashfree_order_id, order_number, inventory_deducted_at")
+    .eq("cashfree_order_id", cashfreeOrderId)
+    .maybeSingle()
+
+  if (!orderResult.data && !orderResult.error && supabaseOrderId) {
+    orderResult = await serviceClient
       .from("orders")
-      .update({ status: "paid", paid_at: new Date().toISOString() })
+      .select("id, status, total_amount, cashfree_order_id, order_number, inventory_deducted_at")
       .eq("id", supabaseOrderId)
-      .select("id")
       .maybeSingle()
+  }
+
+  if (orderResult.error) {
+    console.error("Paid order lookup error:", orderResult.error)
+    return jsonResponse({ error: "We could not look up the matching local order." }, 500)
+  }
+
+  const localOrder = orderResult.data
+
+  if (localOrder && localOrder.cashfree_order_id && localOrder.cashfree_order_id !== cashfreeOrderId) {
+    return jsonResponse({ error: "Cashfree order does not match this checkout." }, 400)
+  }
+
+  if (localOrder) {
+    localOrderNumber = localOrder.order_number ?? null
+    localStatus = localOrder.status ?? null
+  }
+
+  if (orderStatus === "PAID") {
+    if (!localOrder) {
+      console.error("Paid order verification missed local order:", { cashfreeOrderId, supabaseOrderId })
+
+      return jsonResponse({
+        error: "Payment was received, but we could not find the matching local order. Please contact Puchi Puchi support.",
+      }, 500)
+    }
+
+    const cashfreeAmount = Number(cashfreeData.order_amount)
+    const expectedAmount = Number(localOrder.total_amount || 0) / 100
+
+    if (!Number.isFinite(cashfreeAmount) || Math.round(cashfreeAmount * 100) !== Math.round(expectedAmount * 100)) {
+      console.error("Verify order amount mismatch:", { cashfreeOrderId, cashfreeAmount, expectedAmount })
+      return jsonResponse({
+        error: "Payment amount did not match the order total. Please contact Puchi Puchi support.",
+      }, 400)
+    }
+
+    const orderUpdate: Record<string, unknown> = {
+      cashfree_order_id: cashfreeOrderId,
+      cashfree_payment_status: orderStatus,
+    }
+
+    if (localOrder.status === "pending") {
+      orderUpdate.status = "paid"
+      orderUpdate.paid_at = new Date().toISOString()
+    }
+
+    const { error: updateError } = await serviceClient
+      .from("orders")
+      .update(orderUpdate)
+      .eq("id", localOrder.id)
 
     if (updateError) {
       console.error("Paid order update error:", updateError)
@@ -82,38 +140,47 @@ serve(async (request) => {
       }, 500)
     }
 
-    if (!updatedOrder) {
-      console.error("Paid order update missed local order:", supabaseOrderId)
-
-      return jsonResponse({
-        error: "Payment was received, but we could not find the matching local order. Please contact Puchi Puchi support.",
-      }, 500)
+    if (localOrder.status === "pending") {
+      localStatus = "paid"
     }
 
-    const { error: orderNumberError } = await serviceClient.rpc("assign_order_number", {
-      target_order_id: supabaseOrderId,
-    })
+    if (localOrder.status !== "cancelled" && localOrder.status !== "canceled") {
+      const { data: assignedNumber, error: orderNumberError } = await serviceClient.rpc("assign_order_number", {
+        target_order_id: localOrder.id,
+      })
 
-    if (orderNumberError) {
-      console.error("Order number assignment error:", orderNumberError)
-      syncWarnings.push("order_number")
+      if (orderNumberError) {
+        console.error("Order number assignment error:", orderNumberError)
+        syncWarnings.push("order_number")
+      } else if (typeof assignedNumber === "number") {
+        localOrderNumber = assignedNumber
+      }
+
+      if (!localOrder.inventory_deducted_at) {
+        const { error: stockError } = await serviceClient.rpc("deduct_order_stock", {
+          target_order_id: localOrder.id,
+        })
+
+        if (stockError) {
+          console.error("Order stock deduction error:", stockError)
+          syncWarnings.push("stock")
+        }
+      }
     }
-
-    const { error: stockError } = await serviceClient.rpc("deduct_order_stock", {
-      target_order_id: supabaseOrderId,
-    })
-
-    if (stockError) {
-      console.error("Order stock deduction error:", stockError)
-      syncWarnings.push("stock")
-    }
+  } else if (localOrder && orderStatus) {
+    await serviceClient
+      .from("orders")
+      .update({ cashfree_payment_status: orderStatus })
+      .eq("id", localOrder.id)
   }
 
   return jsonResponse({
     order_id: cashfreeData.order_id,
     order_status: orderStatus,
     order_amount: cashfreeData.order_amount,
-    supabase_order_id: supabaseOrderId || null,
+    supabase_order_id: localOrder?.id || supabaseOrderId || null,
+    order_number: localOrderNumber,
+    local_status: localStatus,
     sync_warnings: syncWarnings,
   })
 })

@@ -58,7 +58,7 @@ Once your figurine is on its way, Standard Delivery takes 3-6 days (which is fre
       {
         question: "How big are the figurines?",
         answer:
-          "Most of our standard figurines are 8-12cm cm tall. Larger collectible editions may vary and will have their dimensions listed on the product page.",
+          "Most of our standard figurines are 8-12cm tall. Larger collectible editions may vary and will have their dimensions listed on the product page.",
       },
       {
         question: "How does the custom minis process work?",
@@ -158,24 +158,27 @@ If you added the Puchi Armor Guarantee, I'll get a free replacement started for 
 
 function Faq() {
   const location = useLocation();
-  const [activeCategoryId, setActiveCategoryId] = useState(faqCategories[0].id);
+  const hashCategoryId = location.hash.replace("#", "");
+  const hashTargetCategory = faqCategories.find((category) => category.id === hashCategoryId);
+  const [selectedCategory, setSelectedCategory] = useState(null);
+  const activeCategoryId =
+    selectedCategory && selectedCategory.hash === location.hash
+      ? selectedCategory.id
+      : hashTargetCategory?.id ?? faqCategories[0].id;
   const activeCategory = faqCategories.find((category) => category.id === activeCategoryId) ?? faqCategories[0];
 
   useEffect(() => {
-    const categoryId = location.hash.replace("#", "");
-    const targetCategory = faqCategories.find((category) => category.id === categoryId);
+    if (!hashTargetCategory) return;
 
-    if (!targetCategory) return;
-
-    setActiveCategoryId(targetCategory.id);
-
-    window.setTimeout(() => {
-      document.getElementById(`faq-panel-${targetCategory.id}`)?.scrollIntoView({
+    const timer = window.setTimeout(() => {
+      document.getElementById(`faq-panel-${hashTargetCategory.id}`)?.scrollIntoView({
         behavior: "smooth",
         block: "start",
       });
     }, 0);
-  }, [location.hash]);
+
+    return () => window.clearTimeout(timer);
+  }, [hashTargetCategory]);
 
   return (
     <main className="faq-page">
@@ -205,7 +208,7 @@ function Faq() {
                 role="tab"
                 aria-selected={isActive}
                 aria-controls={`faq-panel-${category.id}`}
-                onClick={() => setActiveCategoryId(category.id)}
+                onClick={() => setSelectedCategory({ hash: location.hash, id: category.id })}
               >
                 <Icon />
                 <span>{category.label}</span>

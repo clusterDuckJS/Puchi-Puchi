@@ -109,7 +109,7 @@ function Home() {
               <span>3</span>
             </div>
             <h5 className='bold-700 center'>We Craft & Ship</h5>
-            <p className='center'>Once approved, we handcraft your figurine and dispatch it within 5-7 working days.</p>
+            <p className='center'>Once approved, we handcraft your figurine and dispatch it within 5 working days.</p>
           </div>
         </div>
 

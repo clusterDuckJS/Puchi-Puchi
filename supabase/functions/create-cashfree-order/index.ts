@@ -13,8 +13,39 @@ const SHIPPING_OPTIONS = {
 }
 
 const INSURANCE_AMOUNT = 10000
+const NAME_PLATE_FEE = 10000
+const PRODUCT_BOX_FEE = 15000
 const PRIORITY_CRAFTING_MULTIPLIER = 0.5
 const FREE_STANDARD_SHIPPING_THRESHOLD = 100000
+const DEFAULT_SITE_URL = "https://puchipuchi.in"
+
+const resolveSafeSiteUrl = (envSiteUrl?: string | null, originHeader?: string | null) => {
+  if (envSiteUrl) return envSiteUrl
+
+  if (originHeader) {
+    try {
+      const parsed = new URL(originHeader)
+      const isAllowed =
+        parsed.origin === DEFAULT_SITE_URL ||
+        parsed.hostname === "localhost" ||
+        parsed.hostname === "127.0.0.1"
+
+      if (isAllowed) return parsed.origin
+    } catch {
+      // Ignore malformed Origin headers and fall back to production domain.
+    }
+  }
+
+  return DEFAULT_SITE_URL
+}
+
+const getAuthoritativeVariantPrice = (variant: { price?: number | null; discount_price?: number | null } | null) => {
+  const discountPrice = Number(variant?.discount_price)
+  if (Number.isFinite(discountPrice) && discountPrice > 0) return Math.round(discountPrice)
+
+  const regularPrice = Number(variant?.price)
+  return Number.isFinite(regularPrice) && regularPrice > 0 ? Math.round(regularPrice) : 0
+}
 
 const jsonResponse = (body: Record<string, unknown>, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -52,6 +83,15 @@ serve(async (request) => {
     return jsonResponse({ error: "Method not allowed" }, 405)
   }
 
+  const storePausedEnv = Deno.env.get("STORE_PAUSED")
+  const isStorePaused = storePausedEnv === undefined ? true : storePausedEnv !== "false"
+
+  if (isStorePaused) {
+    return jsonResponse({
+      error: "Our tiny workshop is currently at full capacity and paused until December 18th.",
+    }, 503)
+  }
+
   const supabaseUrl = Deno.env.get("SUPABASE_URL")
   const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY")
   const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
@@ -59,7 +99,7 @@ serve(async (request) => {
   const cashfreeSecretKey = Deno.env.get("CASHFREE_SECRET_KEY")
   const cashfreeApiVersion = Deno.env.get("CASHFREE_API_VERSION") || "2025-01-01"
   const cashfreeBaseUrl = Deno.env.get("CASHFREE_BASE_URL") || "https://api.cashfree.com/pg"
-  const siteUrl = Deno.env.get("SITE_URL") || request.headers.get("origin")
+  const siteUrl = resolveSafeSiteUrl(Deno.env.get("SITE_URL"), request.headers.get("origin"))
   const cashfreeWebhookUrl = Deno.env.get("CASHFREE_WEBHOOK_URL") ||
     `${supabaseUrl?.replace(/\/$/, "")}/functions/v1/cashfree-webhook`
 
@@ -69,10 +109,6 @@ serve(async (request) => {
 
   if (!cashfreeAppId || !cashfreeSecretKey) {
     return jsonResponse({ error: "Cashfree credentials are missing." }, 500)
-  }
-
-  if (!siteUrl) {
-    return jsonResponse({ error: "SITE_URL is missing." }, 500)
   }
 
   const authorization = request.headers.get("Authorization")
@@ -124,16 +160,29 @@ serve(async (request) => {
   const { data: items, error: itemsError } = await serviceClient
     .from("order_items")
     .select(`
+      id,
       quantity,
       price,
       variant_id,
       products (
-        name
+        name,
+        is_active,
+        allow_name_plate,
+        allow_product_box
       ),
       product_variants (
         name,
+        price,
+        discount_price,
         stock,
         is_active
+      ),
+      custom_uploads (
+        id,
+        base_text,
+        base_fee,
+        custom_text_type,
+        product_box
       )
     `)
     .eq("order_id", order.id)
@@ -149,6 +198,8 @@ serve(async (request) => {
     name: string
   }>()
 
+  let subtotal = 0
+
   for (const item of items || []) {
     if (!item.variant_id) continue
 
@@ -158,13 +209,67 @@ serve(async (request) => {
     const product = Array.isArray(item.products)
       ? item.products[0]
       : item.products
+    const customUpload = Array.isArray(item.custom_uploads)
+      ? item.custom_uploads[0]
+      : item.custom_uploads
+    const itemName = [product?.name, variant?.name].filter(Boolean).join(" - ") || "This item"
+    const quantity = Math.max(0, Number(item.quantity) || 0)
+
+    if (quantity <= 0) {
+      return jsonResponse({ error: `${itemName} has an invalid quantity.` }, 400)
+    }
+
+    const baseVariantPrice = getAuthoritativeVariantPrice(variant)
+
+    if (product?.is_active === false || variant?.is_active === false || baseVariantPrice <= 0) {
+      return jsonResponse({ error: `${itemName} is no longer available.` }, 400)
+    }
+
+    const hasNamePlate = Boolean(
+      customUpload?.base_text &&
+      customUpload?.custom_text_type === "name_plate" &&
+      product?.allow_name_plate === true,
+    )
+    const hasProductBox = Boolean(
+      customUpload?.product_box === true &&
+      product?.allow_product_box === true,
+    )
+    const authoritativeAddOnFee =
+      (hasNamePlate ? NAME_PLATE_FEE : 0) +
+      (hasProductBox ? PRODUCT_BOX_FEE : 0)
+    const authoritativeUnitPrice = baseVariantPrice + authoritativeAddOnFee
+
+    if (item.price !== authoritativeUnitPrice) {
+      const { error: priceSyncError } = await serviceClient
+        .from("order_items")
+        .update({ price: authoritativeUnitPrice })
+        .eq("id", item.id)
+
+      if (priceSyncError) {
+        return jsonResponse({ error: "We could not verify item pricing." }, 500)
+      }
+    }
+
+    if (customUpload?.id && customUpload.base_fee !== authoritativeAddOnFee) {
+      const { error: feeSyncError } = await serviceClient
+        .from("custom_uploads")
+        .update({ base_fee: authoritativeAddOnFee })
+        .eq("id", customUpload.id)
+
+      if (feeSyncError) {
+        return jsonResponse({ error: "We could not verify personalization pricing." }, 500)
+      }
+    }
+
+    subtotal += quantity * authoritativeUnitPrice
+
     const current = variantQuantities.get(item.variant_id)
 
     variantQuantities.set(item.variant_id, {
-      quantity: (current?.quantity || 0) + (Number(item.quantity) || 0),
+      quantity: (current?.quantity || 0) + quantity,
       stock: Math.max(0, Number(variant?.stock) || 0),
-      isActive: variant?.is_active !== false,
-      name: [product?.name, variant?.name].filter(Boolean).join(" - ") || "This item",
+      isActive: product?.is_active !== false && variant?.is_active !== false,
+      name: itemName,
     })
   }
 
@@ -179,11 +284,6 @@ serve(async (request) => {
       }, 400)
     }
   }
-
-  const subtotal = (items || []).reduce(
-    (sum, item) => sum + (item.quantity || 0) * (item.price || 0),
-    0,
-  )
 
   if (subtotal <= 0) {
     return jsonResponse({ error: "Your cart is empty." }, 400)
