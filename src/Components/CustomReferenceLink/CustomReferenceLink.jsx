@@ -13,14 +13,31 @@ function CustomReferenceLink({ value, label = "View uploaded reference", classNa
 
     setOpening(true);
     setError("");
-    const previewWindow = window.open("", "_blank", "noopener,noreferrer");
+
+    // Do not pass "noopener" in windowFeatures because browsers return null and
+    // prevent navigating the newly opened tab after the async signed-URL fetch.
+    const previewWindow = window.open("", "_blank");
+    if (previewWindow) {
+      previewWindow.opener = null;
+    }
 
     try {
-      const signedUrl = await createCustomUploadSignedUrl(value, 3600);
-      if (previewWindow) {
-        previewWindow.location.replace(signedUrl);
+      let targetUrl = "";
+
+      try {
+        targetUrl = await createCustomUploadSignedUrl(value, 3600);
+      } catch (signedUrlError) {
+        if (/^https?:\/\//i.test(String(value))) {
+          targetUrl = String(value);
+        } else {
+          throw signedUrlError;
+        }
+      }
+
+      if (previewWindow && !previewWindow.closed) {
+        previewWindow.location.replace(targetUrl);
       } else {
-        window.open(signedUrl, "_blank", "noopener,noreferrer");
+        window.open(targetUrl, "_blank", "noopener,noreferrer");
       }
     } catch (openError) {
       previewWindow?.close();
