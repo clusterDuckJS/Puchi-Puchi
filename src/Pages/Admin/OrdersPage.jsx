@@ -13,6 +13,7 @@ import {
   ORDER_TRACKING_CARRIERS,
 } from "../../utils/orders";
 import { isTimeoutError, withRequestTimeout } from "../../utils/request";
+import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomReferenceLink";
 import { supabase } from "../../utils/supabase";
 import { PageHeader, SearchField } from "./AdminShared";
 import { currency } from "./adminUtils";
@@ -577,9 +578,10 @@ function OrdersPage() {
                                   <em>Product box (+{currency.format(GIFT_BOX_FEE / 100)})</em>
                                 )}
                                 {customUpload?.image_url && (
-                                  <a href={customUpload.image_url} target="_blank" rel="noreferrer">
-                                    View custom pic
-                                  </a>
+                                  <CustomReferenceLink
+                                    value={customUpload.image_url}
+                                    label="View custom pic"
+                                  />
                                 )}
                                 {customUpload?.whatsapp_number && (
                                   <em>WhatsApp preview: {customUpload.whatsapp_number}</em>

@@ -22,6 +22,7 @@ import {
   updateCartItemQuantity,
 } from "../../utils/cart"
 import { getFunctionErrorMessage, openCashfreeCheckout } from "../../utils/cashfree"
+import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomReferenceLink"
 import { PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products"
 import { isTimeoutError, withRequestTimeout } from "../../utils/request"
 import { supabase } from "../../utils/supabase"
@@ -323,14 +324,11 @@ function Cart() {
                           <h3>{product.name || "Puchi Puchi figurine"}</h3>
                           {variant.name && <small>{variant.name}</small>}
                           {customUpload?.image_url && (
-                            <a
+                            <CustomReferenceLink
                               className="cart-custom-reference"
-                              href={customUpload.image_url}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              View uploaded reference
-                            </a>
+                              value={customUpload.image_url}
+                              label="View uploaded reference"
+                            />
                           )}
                           {customUpload?.whatsapp_number && (
                             <span className="cart-custom-base">WhatsApp preview: {customUpload.whatsapp_number}</span>

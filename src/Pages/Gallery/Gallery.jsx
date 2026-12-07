@@ -1,62 +1,25 @@
-import { useEffect, useState } from "react";
-import { LuImage } from "react-icons/lu";
-import { supabase } from "../../utils/supabase";
-import { isTimeoutError, withRequestTimeout } from "../../utils/request";
+import { useCallback, useEffect, useState } from "react";
+import { LuChevronLeft, LuChevronRight, LuImage, LuX } from "react-icons/lu";
+import { fetchGalleryImages } from "../../utils/catalogCache";
+import { isTimeoutError } from "../../utils/request";
 import "./gallery.css";
-
-const GALLERY_BUCKET = "site-assets";
-const GALLERY_FOLDER = "gallery";
-const IMAGE_EXTENSIONS = new Set(["avif", "gif", "jpeg", "jpg", "png", "webp"]);
-
-const isImageFile = (fileName = "") => {
-  const extension = fileName.split(".").pop()?.toLowerCase();
-
-  return IMAGE_EXTENSIONS.has(extension);
-};
 
 function Gallery() {
   const [images, setImages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
+  const [selectedIndex, setSelectedIndex] = useState(null);
 
   useEffect(() => {
     let isCurrent = true;
 
-    const fetchGalleryImages = async () => {
+    const loadGallery = async () => {
       setLoading(true);
       setErrorMessage("");
 
       try {
-        const { data, error } = await withRequestTimeout(supabase.storage
-          .from(GALLERY_BUCKET)
-          .list(GALLERY_FOLDER, {
-            limit: 100,
-            sortBy: {
-              column: "created_at",
-              order: "desc",
-            },
-          }));
-
+        const galleryImages = await fetchGalleryImages();
         if (!isCurrent) return;
-
-        if (error) throw error;
-
-        const galleryImages = (data || [])
-          .filter((file) => file.name && isImageFile(file.name))
-          .map((file) => {
-            const path = `${GALLERY_FOLDER}/${file.name}`;
-            const { data: publicUrlData } = supabase.storage
-              .from(GALLERY_BUCKET)
-              .getPublicUrl(path);
-
-            return {
-              id: file.id || path,
-              name: file.name,
-              url: publicUrlData.publicUrl,
-              updatedAt: file.updated_at || file.created_at,
-            };
-          });
-
         setImages(galleryImages);
       } catch (error) {
         if (!isCurrent) return;
@@ -75,12 +38,47 @@ function Gallery() {
       }
     };
 
-    fetchGalleryImages();
+    loadGallery();
 
     return () => {
       isCurrent = false;
     };
   }, []);
+
+  const closeLightbox = useCallback(() => {
+    setSelectedIndex(null);
+  }, []);
+
+  const showPrevious = useCallback(() => {
+    setSelectedIndex((current) => (
+      current === null || images.length === 0
+        ? null
+        : (current - 1 + images.length) % images.length
+    ));
+  }, [images.length]);
+
+  const showNext = useCallback(() => {
+    setSelectedIndex((current) => (
+      current === null || images.length === 0
+        ? null
+        : (current + 1) % images.length
+    ));
+  }, [images.length]);
+
+  useEffect(() => {
+    if (selectedIndex === null) return undefined;
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") closeLightbox();
+      if (event.key === "ArrowLeft") showPrevious();
+      if (event.key === "ArrowRight") showNext();
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [closeLightbox, selectedIndex, showNext, showPrevious]);
+
+  const activeImage = selectedIndex !== null ? images[selectedIndex] : null;
 
   return (
     <main className="gallery-page">
@@ -117,12 +115,76 @@ function Gallery() {
           <div className="gallery-grid">
             {images.map((image, index) => (
               <article className="gallery-card" key={image.id}>
-                <img src={image.url} alt={`Puchi Puchi gallery item ${index + 1}`} loading="lazy" />
+                <button
+                  type="button"
+                  className="gallery-card-button"
+                  onClick={() => setSelectedIndex(index)}
+                  aria-label={`Open finished figurine photo ${index + 1} of ${images.length}`}
+                >
+                  <img
+                    src={image.url}
+                    alt={`Handmade Puchi Puchi figurine showcase ${index + 1}`}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </button>
               </article>
             ))}
           </div>
         )}
       </section>
+
+      {activeImage && (
+        <div
+          className="gallery-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Gallery photo ${selectedIndex + 1} of ${images.length}`}
+          onClick={closeLightbox}
+        >
+          <div className="gallery-lightbox-content" onClick={(event) => event.stopPropagation()}>
+            <button
+              type="button"
+              className="gallery-lightbox-close"
+              onClick={closeLightbox}
+              aria-label="Close photo preview"
+            >
+              <LuX />
+            </button>
+
+            {images.length > 1 && (
+              <button
+                type="button"
+                className="gallery-lightbox-nav prev"
+                onClick={showPrevious}
+                aria-label="Previous photo"
+              >
+                <LuChevronLeft />
+              </button>
+            )}
+
+            <img
+              src={activeImage.url}
+              alt={`Handmade Puchi Puchi figurine showcase ${selectedIndex + 1}`}
+            />
+
+            {images.length > 1 && (
+              <button
+                type="button"
+                className="gallery-lightbox-nav next"
+                onClick={showNext}
+                aria-label="Next photo"
+              >
+                <LuChevronRight />
+              </button>
+            )}
+
+            <span className="gallery-lightbox-counter">
+              {selectedIndex + 1} / {images.length}
+            </span>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

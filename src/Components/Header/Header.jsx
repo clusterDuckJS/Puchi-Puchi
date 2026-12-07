@@ -70,15 +70,6 @@ function Header({ profile, user }) {
           },
           refreshCartCount,
         )
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: "order_items",
-          },
-          refreshCartCount,
-        )
         .subscribe()
       : null;
 

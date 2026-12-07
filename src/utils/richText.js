@@ -1,6 +1,6 @@
 const ALLOWED_TAGS = new Set(["B", "BR", "DIV", "EM", "I", "IMG", "LI", "OL", "P", "STRONG", "U", "UL"]);
 const BLOCK_TAGS = new Set(["DIV", "P"]);
-const DROPPED_TAGS = new Set(["SCRIPT", "STYLE"]);
+const DROPPED_TAGS = new Set(["EMBED", "IFRAME", "MATH", "NOSCRIPT", "OBJECT", "SCRIPT", "STYLE", "SVG", "TEMPLATE"]);
 
 const escapeHtml = (value) => String(value)
   .replace(/&/g, "&amp;")
@@ -54,6 +54,8 @@ const sanitizeNode = (node, document) => {
     if (isSafeImageSource(source)) {
       element.setAttribute("src", source);
       element.setAttribute("alt", node.getAttribute("alt") || "");
+      element.setAttribute("loading", "lazy");
+      element.setAttribute("decoding", "async");
     } else {
       return document.createTextNode("");
     }

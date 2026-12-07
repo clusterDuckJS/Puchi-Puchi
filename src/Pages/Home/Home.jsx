@@ -4,8 +4,7 @@ import Hero from '../../Components/Hero/Hero'
 import Section from '../../Components/Section/Section'
 import { LuArrowRight, LuBox, LuCamera, LuCheck, LuWandSparkles } from 'react-icons/lu'
 import ProductCard from '../../Components/ProductCard/ProductCard'
-import { supabase } from '../../utils/supabase.js'
-import { withRequestTimeout } from '../../utils/request.js'
+import { fetchActiveProducts } from '../../utils/catalogCache.js'
 import { Link, useNavigate } from 'react-router-dom'
 
 function Home() {
@@ -17,39 +16,12 @@ function Home() {
     let isCurrent = true
 
     const fetchProducts = async () => {
-      const productFields = `
-        *,
-        product_variants (
-          *
-        )
-      `
-
-      const [newArrivalResult, bestSellerResult] = await Promise.all([
-        withRequestTimeout(supabase
-          .from("products")
-          .select(productFields)
-          .eq("is_active", true)
-          .eq("is_new_arrival", true)
-          .order("created_at", { ascending: false })
-          .limit(3)),
-        withRequestTimeout(supabase
-          .from("products")
-          .select(productFields)
-          .eq("is_active", true)
-          .eq("is_best_seller", true)
-          .order("created_at", { ascending: false })
-          .limit(3)),
-      ])
+      const products = await fetchActiveProducts()
 
       if (!isCurrent) return
 
-      if (newArrivalResult.error || bestSellerResult.error) {
-        console.error("Error fetching:", newArrivalResult.error || bestSellerResult.error)
-        return
-      }
-
-      setNewArrivals(newArrivalResult.data || [])
-      setBestSellers(bestSellerResult.data || [])
+      setNewArrivals(products.filter((product) => product.is_new_arrival).slice(0, 3))
+      setBestSellers(products.filter((product) => product.is_best_seller).slice(0, 3))
     }
 
     fetchProducts().catch((error) => {

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { LuTrash2, LuUpload } from "react-icons/lu";
-import { isTimeoutError, withRequestTimeout } from "../../utils/request";
+import { fetchGalleryImages, invalidateGalleryCache } from "../../utils/catalogCache";
+import { isTimeoutError } from "../../utils/request";
 import { supabase } from "../../utils/supabase";
 import { PageHeader } from "./AdminShared";
 import {
   GALLERY_ASSETS_FOLDER,
-  isSiteAssetImageName,
   SITE_ASSET_IMAGE_ACCEPT,
   SITE_ASSETS_BUCKET,
   uploadSiteAssetImage,
@@ -19,40 +19,12 @@ function GalleryAdminPage() {
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
-  const fetchGalleryImages = useCallback(async () => {
+  const loadGalleryImages = useCallback(async () => {
     setLoading(true);
     setError("");
 
     try {
-      const { data, error: listError } = await withRequestTimeout(supabase.storage
-        .from(SITE_ASSETS_BUCKET)
-        .list(GALLERY_ASSETS_FOLDER, {
-          limit: 100,
-          sortBy: {
-            column: "created_at",
-            order: "desc",
-          },
-        }));
-
-      if (listError) throw listError;
-
-      const galleryImages = (data || [])
-        .filter((file) => file.name && isSiteAssetImageName(file.name))
-        .map((file) => {
-          const path = `${GALLERY_ASSETS_FOLDER}/${file.name}`;
-          const { data: publicUrlData } = supabase.storage
-            .from(SITE_ASSETS_BUCKET)
-            .getPublicUrl(path);
-
-          return {
-            id: file.id || path,
-            name: file.name,
-            path,
-            url: publicUrlData.publicUrl,
-            createdAt: file.created_at,
-          };
-        });
-
+      const galleryImages = await fetchGalleryImages({ forceRefresh: true });
       setImages(galleryImages);
     } catch (fetchError) {
       console.error("Admin gallery fetch error:", fetchError);
@@ -68,8 +40,8 @@ function GalleryAdminPage() {
   }, []);
 
   useEffect(() => {
-    fetchGalleryImages();
-  }, [fetchGalleryImages]);
+    loadGalleryImages();
+  }, [loadGalleryImages]);
 
   const uploadGalleryImages = async (event) => {
     const files = Array.from(event.target.files || []);
@@ -86,7 +58,8 @@ function GalleryAdminPage() {
         await uploadSiteAssetImage(file, GALLERY_ASSETS_FOLDER);
       }
 
-      await fetchGalleryImages();
+      invalidateGalleryCache();
+      await loadGalleryImages();
       setSuccessMessage(
         files.length === 1
           ? "Gallery image uploaded as WebP."
@@ -120,6 +93,7 @@ function GalleryAdminPage() {
       return;
     }
 
+    invalidateGalleryCache();
     setImages((current) => current.filter((item) => item.path !== image.path));
     setSuccessMessage("Gallery image deleted.");
     setDeletingPath("");
@@ -129,7 +103,7 @@ function GalleryAdminPage() {
     <>
       <PageHeader
         title="Gallery"
-        description="Upload and manage the images shown on the public gallery page. Uploaded images are saved as WebP."
+        description="Upload and manage the images shown on the public gallery page. Newly uploaded images appear first."
         action={
           <label className={`admin-gallery-upload ${uploading ? "is-disabled" : ""}`}>
             <input

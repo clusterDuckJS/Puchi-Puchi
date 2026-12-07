@@ -13,6 +13,7 @@ import {
   parseListField,
 } from "./products.js";
 import { sanitizeRichText, stripRichText } from "./richText.js";
+import { extractCustomUploadPath, sortGalleryItemsNewestFirst } from "./mediaHelpers.js";
 
 test("parseListField handles arrays, comma-separated strings, and empty values", () => {
   assert.deepEqual(parseListField([" Anime ", "", "Chibi"]), ["Anime", "Chibi"]);
@@ -48,4 +49,33 @@ test("richText helpers escape plain text and strip tags safely without DOM", () 
   assert.equal(sanitizeRichText("Hello & <world>"), "");
   assert.equal(sanitizeRichText("Hello & friends"), "Hello &amp; friends");
   assert.equal(stripRichText("<p>Hello <b>Chibi</b></p>").trim(), "Hello Chibi");
+});
+
+test("extractCustomUploadPath handles relative paths and legacy Supabase public/signed URLs", () => {
+  assert.equal(
+    extractCustomUploadPath("user-123/photo.webp"),
+    "user-123/photo.webp",
+  );
+  assert.equal(
+    extractCustomUploadPath("https://example.supabase.co/storage/v1/object/public/custom-uploads/user-123/photo.webp"),
+    "user-123/photo.webp",
+  );
+  assert.equal(
+    extractCustomUploadPath("https://example.supabase.co/storage/v1/object/sign/custom-uploads/user-123/photo.webp?token=abc"),
+    "user-123/photo.webp",
+  );
+  assert.equal(extractCustomUploadPath(""), "");
+});
+
+test("sortGalleryItemsNewestFirst puts newly uploaded items first using timestamps and filename prefixes", () => {
+  const sorted = sortGalleryItemsNewestFirst([
+    { name: "1788003268054-oldest.webp", createdAt: "2026-08-29T11:34:29.000Z" },
+    { name: "1796580000000-newest.webp", createdAt: "2026-12-06T18:00:00.000Z" },
+    { name: "1788003279928-middle.webp", createdAt: "2026-08-29T11:34:40.000Z" },
+  ]);
+
+  assert.deepEqual(
+    sorted.map((item) => item.name),
+    ["1796580000000-newest.webp", "1788003279928-middle.webp", "1788003268054-oldest.webp"],
+  );
 });

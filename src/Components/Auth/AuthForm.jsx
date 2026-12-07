@@ -7,7 +7,7 @@ import "./auth.css";
 
 function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
   const navigate = useNavigate();
-  const [isLogin, setIsLogin] = useState(initialMode !== "signup");
+  const [mode, setMode] = useState(initialMode === "signup" ? "signup" : "login");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
@@ -15,43 +15,81 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [authError, setAuthError] = useState("");
+  const [authSuccess, setAuthSuccess] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
 
-  const switchAuthMode = (nextIsLogin) => {
+  const isLogin = mode === "login";
+  const isSignup = mode === "signup";
+  const isForgot = mode === "forgot";
+
+  const switchAuthMode = (nextMode) => {
     setAuthError("");
-    setIsLogin(nextIsLogin);
+    setAuthSuccess("");
+    setMode(nextMode);
   };
 
   const handleAuth = async (event) => {
     event.preventDefault();
     setAuthError("");
+    setAuthSuccess("");
     setIsSubmitting(true);
 
-    if (isLogin) {
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
+    try {
+      if (isForgot) {
+        const trimmedEmail = email.trim();
+        if (!trimmedEmail) {
+          setAuthError("Please enter your account email.");
+          return;
+        }
 
-      if (error) setAuthError(error.message);
-      else {
-        if (onAuthSuccess) {
-          onAuthSuccess();
+        const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+          redirectTo: `${window.location.origin}/profile?tab=settings&recovery=1`,
+        });
+
+        if (error) {
+          setAuthError(error.message);
+        } else {
+          setAuthSuccess("If an account exists for that email, we sent a password reset link.");
         }
-        if (redirectTo) {
-          navigate(redirectTo);
-        }
+        return;
       }
-    } else {
+
+      if (isLogin) {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+
+        if (error) {
+          setAuthError(error.message);
+        } else {
+          onAuthSuccess?.();
+          if (redirectTo) {
+            navigate(redirectTo);
+          }
+        }
+        return;
+      }
+
+      const phoneDigits = phone.replace(/\D/g, "");
+      if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+        setAuthError("Please enter a valid 10-digit phone number.");
+        return;
+      }
+
+      if (password.length < 8) {
+        setAuthError("Password must be at least 8 characters long.");
+        return;
+      }
+
       if (password !== confirmPassword) {
         setAuthError("Passwords do not match.");
-        setIsSubmitting(false);
         return;
       }
 
       const { data, error } = await supabase.auth.signUp({
-        email,
+        email: email.trim(),
         password,
         options: {
           data: {
@@ -63,24 +101,24 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
         },
       });
 
-      if (error) setAuthError(error.message);
-      else if (data.session) {
-        if (onAuthSuccess) {
-          onAuthSuccess();
-        }
+      if (error) {
+        setAuthError(error.message);
+      } else if (data.session) {
+        onAuthSuccess?.();
         if (redirectTo) {
           navigate(redirectTo);
         }
       } else {
-        setAuthError("Account created. Please check your email to confirm your signup.");
+        setAuthSuccess("Account created. Please check your email to confirm your signup.");
       }
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setIsSubmitting(false);
   };
 
   const handleGoogleLogin = async () => {
     setAuthError("");
+    setAuthSuccess("");
     setIsGoogleSubmitting(true);
 
     const oauthRedirect = redirectTo
@@ -105,15 +143,17 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
       <div className="svg-wrapper mb-05">
         <img src={LOGO} alt="Puchi Puchi Logo" />
       </div>
-      <h4 className="center bold-700 mb-1">{isLogin ? "Welcome Back!" : "Join Puchi Puchi"}</h4>
+      <h4 className="center bold-700 mb-1">
+        {isForgot ? "Reset Password" : isLogin ? "Welcome Back!" : "Join Puchi Puchi"}
+      </h4>
 
       <div className="flex align-center w-100 switch-btn-container br-15 mb-2">
-        <button type="button" className={`flex-1 sm ${isLogin ? "active" : ""}`} onClick={() => switchAuthMode(true)}>Log In</button>
-        <button type="button" className={`flex-1 sm ${!isLogin ? "active" : ""}`} onClick={() => switchAuthMode(false)}>Sign Up</button>
+        <button type="button" className={`flex-1 sm ${isLogin ? "active" : ""}`} onClick={() => switchAuthMode("login")}>Log In</button>
+        <button type="button" className={`flex-1 sm ${isSignup ? "active" : ""}`} onClick={() => switchAuthMode("signup")}>Sign Up</button>
       </div>
 
       <form className="w-100 auth-fields" onSubmit={handleAuth}>
-        {!isLogin && (
+        {isSignup && (
           <>
             <div className="auth-field-row">
               <fieldset className="w-100">
@@ -154,6 +194,7 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
                 name="phone"
                 className="w-100 mt-05"
                 type="tel"
+                inputMode="tel"
                 placeholder="98765 43210"
                 autoComplete="tel"
                 value={phone}
@@ -179,22 +220,25 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
           />
         </fieldset>
 
-        <fieldset className="w-100">
-          <label htmlFor="password">Password</label>
-          <input
-            id="password"
-            name="password"
-            className="w-100 mt-05"
-            type="password"
-            autoComplete={isLogin ? "current-password" : "new-password"}
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </fieldset>
+        {!isForgot && (
+          <fieldset className="w-100">
+            <label htmlFor="password">Password</label>
+            <input
+              id="password"
+              name="password"
+              className="w-100 mt-05"
+              type="password"
+              autoComplete={isLogin ? "current-password" : "new-password"}
+              placeholder={isSignup ? "At least 8 characters" : "Password"}
+              minLength={isSignup ? 8 : undefined}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </fieldset>
+        )}
 
-        {!isLogin && (
+        {isSignup && (
           <fieldset className="w-100">
             <label htmlFor="confirmPassword">Confirm Password</label>
             <input
@@ -204,6 +248,7 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
               type="password"
               autoComplete="new-password"
               placeholder="Confirm password"
+              minLength={8}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               required
@@ -211,26 +256,57 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
           </fieldset>
         )}
 
+        {isLogin && (
+          <button
+            type="button"
+            className="auth-forgot-link"
+            onClick={() => switchAuthMode("forgot")}
+          >
+            Forgot password?
+          </button>
+        )}
+
+        {isForgot && (
+          <button
+            type="button"
+            className="auth-forgot-link"
+            onClick={() => switchAuthMode("login")}
+          >
+            Back to Log In
+          </button>
+        )}
+
         {authError && <p className="auth-error text-error">{authError}</p>}
+        {authSuccess && <p className="auth-error text-success">{authSuccess}</p>}
 
         <button className="primary w-100 mt-1" type="submit" disabled={isSubmitting || isGoogleSubmitting}>
-          {isSubmitting ? "Please wait..." : isLogin ? "Log In" : "Create Account"}
+          {isSubmitting
+            ? "Please wait..."
+            : isForgot
+              ? "Send Reset Link"
+              : isLogin
+                ? "Log In"
+                : "Create Account"}
         </button>
       </form>
 
-      <div className="auth-divider w-100">
-        <span>or</span>
-      </div>
+      {!isForgot && (
+        <>
+          <div className="auth-divider w-100">
+            <span>or</span>
+          </div>
 
-      <button
-        className="auth-google-btn w-100"
-        type="button"
-        onClick={handleGoogleLogin}
-        disabled={isSubmitting || isGoogleSubmitting}
-      >
-        <FcGoogle />
-        <span>{isGoogleSubmitting ? "Opening Google..." : "Continue with Google"}</span>
-      </button>
+          <button
+            className="auth-google-btn w-100"
+            type="button"
+            onClick={handleGoogleLogin}
+            disabled={isSubmitting || isGoogleSubmitting}
+          >
+            <FcGoogle />
+            <span>{isGoogleSubmitting ? "Opening Google..." : "Continue with Google"}</span>
+          </button>
+        </>
+      )}
     </div>
   );
 }

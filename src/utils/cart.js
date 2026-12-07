@@ -1,3 +1,4 @@
+import { CUSTOM_UPLOADS_BUCKET, extractCustomUploadPath } from "./customUploads"
 import { convertImageToWebp } from "./images"
 import { parseListField } from "./products"
 import { supabase } from "./supabase"
@@ -294,7 +295,12 @@ export const uploadCustomOrderImage = async ({ file, userId }) => {
   let fileToUpload = file
 
   try {
-    fileToUpload = await convertImageToWebp(file)
+    // Preserve full resolution and high detail for sculpting references;
+    // only swap to WebP if it produces a smaller file without resizing.
+    const converted = await convertImageToWebp(file, { maxDimension: null, quality: 0.94 })
+    if (converted.size > 0 && converted.size < file.size) {
+      fileToUpload = converted
+    }
   } catch {
     // Keep original file for formats like HEIC/HEIF that the browser cannot decode.
   }
@@ -304,7 +310,7 @@ export const uploadCustomOrderImage = async ({ file, userId }) => {
   const filePath = `${userId}/${safeName}`
 
   const { error } = await supabase.storage
-    .from("custom-uploads")
+    .from(CUSTOM_UPLOADS_BUCKET)
     .upload(filePath, fileToUpload, {
       cacheControl: "3600",
       contentType: fileToUpload.type || file.type,
@@ -313,20 +319,34 @@ export const uploadCustomOrderImage = async ({ file, userId }) => {
 
   if (error) throw error
 
-  const { data } = supabase.storage
-    .from("custom-uploads")
-    .getPublicUrl(filePath)
-
   return {
     path: filePath,
-    publicUrl: data.publicUrl,
+    publicUrl: filePath,
   }
 }
 
-export const deleteCustomOrderImage = async (path) => {
+export const deleteCustomOrderImage = async (pathOrUrl) => {
+  const path = extractCustomUploadPath(pathOrUrl)
   if (!path) return
 
-  await supabase.storage.from("custom-uploads").remove([path])
+  await supabase.storage.from(CUSTOM_UPLOADS_BUCKET).remove([path])
+}
+
+const cleanupOrderItemCustomUploads = async (itemId) => {
+  const { data: uploads } = await supabase
+    .from("custom_uploads")
+    .select("image_url")
+    .eq("order_item_id", itemId)
+
+  const paths = (uploads || [])
+    .map((row) => extractCustomUploadPath(row.image_url))
+    .filter(Boolean)
+
+  if (paths.length > 0) {
+    await supabase.storage.from(CUSTOM_UPLOADS_BUCKET).remove(paths).catch((err) => {
+      console.error("Custom upload storage cleanup error:", err)
+    })
+  }
 }
 
 export const getCartItemCount = async (userId) => {
@@ -406,6 +426,8 @@ export const updateCartItemQuantity = async ({ itemId, orderId, quantity }) => {
   const nextQuantity = Math.max(0, Number(quantity) || 0)
 
   if (nextQuantity === 0) {
+    await cleanupOrderItemCustomUploads(itemId)
+
     const { error } = await supabase
       .from("order_items")
       .delete()
@@ -441,6 +463,8 @@ export const updateCartItemQuantity = async ({ itemId, orderId, quantity }) => {
 }
 
 export const removeCartItem = async ({ itemId, orderId }) => {
+  await cleanupOrderItemCustomUploads(itemId)
+
   const { error } = await supabase
     .from("order_items")
     .delete()

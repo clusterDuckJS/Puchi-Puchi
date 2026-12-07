@@ -1,11 +1,19 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.99.3"
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+const ALLOWED_ORIGINS = new Set([
+  "https://puchipuchi.in",
+  "https://www.puchipuchi.in",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+])
+
+const getCorsHeaders = (origin?: string | null) => ({
+  "Access-Control-Allow-Origin": origin && ALLOWED_ORIGINS.has(origin) ? origin : "https://puchipuchi.in",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
-}
+  "Vary": "Origin",
+})
 
 const SHIPPING_OPTIONS = {
   standard: 8000,
@@ -47,11 +55,11 @@ const getAuthoritativeVariantPrice = (variant: { price?: number | null; discount
   return Number.isFinite(regularPrice) && regularPrice > 0 ? Math.round(regularPrice) : 0
 }
 
-const jsonResponse = (body: Record<string, unknown>, status = 200) =>
+const buildJsonResponse = (body: Record<string, unknown>, status = 200, origin?: string | null) =>
   new Response(JSON.stringify(body), {
     status,
     headers: {
-      ...corsHeaders,
+      ...getCorsHeaders(origin),
       "Content-Type": "application/json",
     },
   })
@@ -75,8 +83,12 @@ const normalizePhone = (phone?: string | null) => {
 }
 
 serve(async (request) => {
+  const origin = request.headers.get("origin")
+  const jsonResponse = (body: Record<string, unknown>, status = 200) =>
+    buildJsonResponse(body, status, origin)
+
   if (request.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders })
+    return new Response("ok", { headers: getCorsHeaders(origin) })
   }
 
   if (request.method !== "POST") {

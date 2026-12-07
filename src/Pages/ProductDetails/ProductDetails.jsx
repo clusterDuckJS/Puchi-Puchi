@@ -5,6 +5,7 @@ import { LuArrowLeft, LuHeart, LuImagePlus, LuMinus, LuPlus, LuSend, LuShoppingB
 import { supabase } from '../../utils/supabase'
 import ProductCard from '../../Components/ProductCard/ProductCard'
 import { addItemToCart, CUSTOM_BASE_FEE, deleteCustomOrderImage, formatCartPrice, getCurrentUserId, GIFT_BOX_FEE, uploadCustomOrderImage } from '../../utils/cart'
+import { fetchActiveProducts, fetchProductDetailsByKey } from '../../utils/catalogCache'
 import { getLowestPricedVariant, parseListField, PRODUCT_PLACEHOLDER_IMAGE } from '../../utils/products'
 import { isTimeoutError, withRequestTimeout } from '../../utils/request'
 import { sanitizeRichText } from '../../utils/richText'
@@ -17,6 +18,38 @@ const AuthModal = lazy(() => import('../../Components/Auth/AuthModal'))
 const CUSTOM_IMAGE_MAX_BYTES = 15 * 1024 * 1024
 const CUSTOM_BASE_TEXT_MAX_LENGTH = 40
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const PRODUCT_DRAFT_PREFIX = "puchi-product-draft:"
+
+const readProductDraft = (productId) => {
+  if (typeof window === "undefined" || !productId) return null
+
+  try {
+    const raw = window.sessionStorage.getItem(`${PRODUCT_DRAFT_PREFIX}${productId}`)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+const writeProductDraft = (productId, draft) => {
+  if (typeof window === "undefined" || !productId) return
+
+  try {
+    window.sessionStorage.setItem(`${PRODUCT_DRAFT_PREFIX}${productId}`, JSON.stringify(draft))
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+const clearProductDraft = (productId) => {
+  if (typeof window === "undefined" || !productId) return
+
+  try {
+    window.sessionStorage.removeItem(`${PRODUCT_DRAFT_PREFIX}${productId}`)
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 const createBlankReviewForm = () => ({
   reviewer_first_name: "",
@@ -299,29 +332,12 @@ function ProductDetails() {
       setProductError("")
 
       try {
-        let query = supabase
-          .from("products")
-          .select(`
-            *,
-            product_variants (
-              *
-            )
-          `)
-
-        query = UUID_PATTERN.test(productKey)
-          ? query.eq("id", productKey)
-          : query.eq("slug", productKey)
-
-        const { data, error } = await withRequestTimeout(query.single())
+        const data = await fetchProductDetailsByKey(productKey, {
+          isUuid: UUID_PATTERN.test(productKey),
+        })
 
         if (!isCurrent) return
-
-        if (error) {
-          console.error(error)
-          setProduct(false)
-        } else {
-          setProduct(data)
-        }
+        setProduct(data)
       } catch (error) {
         if (isCurrent) {
           console.error(error)
@@ -367,16 +383,18 @@ function ProductDetails() {
     const variants = product?.product_variants || []
     const activeVariants = variants.filter((variant) => variant.is_active !== false)
     const lowestPricedVariant = getLowestPricedVariant(activeVariants) || getLowestPricedVariant(variants)
+    const savedDraft = readProductDraft(product?.id)
+    const draftVariantValid = savedDraft?.selectedVariantId && variants.some((v) => v.id === savedDraft.selectedVariantId)
 
-    setSelectedVariantId(lowestPricedVariant?.id || null)
+    setSelectedVariantId(draftVariantValid ? savedDraft.selectedVariantId : (lowestPricedVariant?.id || null))
     setSelectedImageIndex(0)
-    setQuantity(1)
+    setQuantity(Math.max(1, Number(savedDraft?.quantity) || 1))
     setCustomImageFile(null)
     setCustomImagePreview("")
-    setWhatsAppNumber("")
-    setCustomNameOption("none")
-    setCustomBaseText("")
-    setIncludeProductBox(false)
+    setWhatsAppNumber(savedDraft?.whatsAppNumber || "")
+    setCustomNameOption(savedDraft?.customNameOption || "none")
+    setCustomBaseText(savedDraft?.customBaseText || "")
+    setIncludeProductBox(Boolean(savedDraft?.includeProductBox))
   }, [product])
 
   useEffect(() => {
@@ -412,27 +430,26 @@ function ProductDetails() {
   useEffect(() => {
     let isCurrent = true
 
+    if (!product?.id) {
+      setRelatedProducts([])
+      return undefined
+    }
+
     const fetchRelatedProducts = async () => {
       try {
-        const { data, error } = await withRequestTimeout(supabase
-          .from("products")
-          .select(`
-            *,
-            product_variants (
-              *
-            )
-          `)
-          .eq("is_active", true)
-          .neq("id", product?.id || "")
-          .limit(3))
-
+        const allProducts = await fetchActiveProducts()
         if (!isCurrent) return
 
-        if (error) {
-          console.error("Related products error:", error)
-        } else {
-          setRelatedProducts(data || [])
-        }
+        const currentCategories = new Set(
+          parseListField(product.categories || product.category).map((c) => c.toLowerCase()),
+        )
+        const candidates = allProducts.filter((item) => item.id !== product.id)
+        const sameCategory = candidates.filter((item) =>
+          parseListField(item.categories || item.category).some((c) => currentCategories.has(c.toLowerCase())),
+        )
+        const fallback = candidates.filter((item) => !sameCategory.includes(item))
+
+        setRelatedProducts([...sameCategory, ...fallback].slice(0, 3))
       } catch (error) {
         if (isCurrent) {
           console.error("Related products error:", error)
@@ -440,13 +457,12 @@ function ProductDetails() {
       }
     }
 
-    setRelatedProducts([])
     fetchRelatedProducts()
 
     return () => {
       isCurrent = false
     }
-  }, [product?.id])
+  }, [product?.id, product?.category, product?.categories])
 
   if (loading) {
     return (
@@ -506,6 +522,14 @@ function ProductDetails() {
       const userId = await getCurrentUserId()
 
       if (!userId) {
+        writeProductDraft(product.id, {
+          selectedVariantId: variant.id,
+          quantity,
+          whatsAppNumber,
+          customNameOption,
+          customBaseText,
+          includeProductBox,
+        })
         setOpenAuth(true)
         return
       }
@@ -563,6 +587,14 @@ function ProductDetails() {
       const userId = await getCurrentUserId()
 
       if (!userId) {
+        writeProductDraft(product.id, {
+          selectedVariantId: variant.id,
+          quantity,
+          whatsAppNumber,
+          customNameOption,
+          customBaseText,
+          includeProductBox,
+        })
         setOpenAuth(true)
         return
       }
@@ -587,6 +619,7 @@ function ProductDetails() {
         addProductBox: includeProductBox,
       })
 
+      clearProductDraft(product.id)
       setCartMessage("Added to cart.")
       setCustomImageFile(null)
       setCustomImagePreview("")
@@ -686,7 +719,7 @@ function ProductDetails() {
                     onClick={() => setSelectedImageIndex(index)}
                     aria-label={`Show product image ${index + 1}`}
                   >
-                    <img src={imageUrl} alt="" />
+                    <img src={imageUrl} alt="" loading="lazy" decoding="async" />
                   </button>
                 ))}
               </div>
@@ -949,9 +982,14 @@ function ProductDetails() {
             </div>
 
             {(cartMessage || cartError) && (
-              <p className={`cart-feedback ${cartError ? "error" : ""}`}>
-                {cartError || cartMessage}
-              </p>
+              <div className={`cart-feedback ${cartError ? "error" : ""}`}>
+                <span>{cartError || cartMessage}</span>
+                {cartMessage === "Added to cart." && !cartError && (
+                  <NavLink to="/cart" className="cart-feedback-link">
+                    View Cart
+                  </NavLink>
+                )}
+              </div>
             )}
           </div>
         </div>

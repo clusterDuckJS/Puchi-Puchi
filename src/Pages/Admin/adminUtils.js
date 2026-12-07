@@ -134,7 +134,7 @@ export const getSiteAssetUploadErrorMessage = (error) => {
 
 export const uploadSiteAssetImage = async (file, folder) => {
   getSiteAssetFileInfo(file);
-  const webpFile = await convertImageToWebp(file);
+  const webpFile = await convertImageToWebp(file, { maxDimension: 1200, quality: 0.8 });
   const filePath = `${folder}/${createStorageAssetName("webp")}`;
   const { error } = await supabase.storage
     .from(SITE_ASSETS_BUCKET)

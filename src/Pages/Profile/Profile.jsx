@@ -17,7 +17,7 @@ import {
   LuUser,
   LuWandSparkles,
 } from "react-icons/lu";
-import { NavLink, useNavigate } from "react-router-dom";
+import { NavLink, useNavigate, useSearchParams } from "react-router-dom";
 import { formatCartPrice, GIFT_BOX_FEE, parseCartListField } from "../../utils/cart";
 import { getLowestVariantPrice, PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products";
 import {
@@ -32,6 +32,7 @@ import {
   ORDER_STAGE_OPTIONS,
 } from "../../utils/orders";
 import { isTimeoutError, withRequestTimeout } from "../../utils/request";
+import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomReferenceLink";
 import { STORE_PAUSED } from "../../utils/siteStatus";
 import { supabase } from "../../utils/supabase";
 import { fetchWishlistProducts, toggleWishlistProduct, WISHLIST_UPDATED_EVENT } from "../../utils/wishlist";
@@ -193,9 +194,10 @@ function OrdersTab({ orders, loading, error }) {
                         {variant.name ? ` - ${variant.name}` : ""}
                       </p>
                       {customUpload?.image_url && (
-                        <a href={customUpload.image_url} target="_blank" rel="noreferrer">
-                          View uploaded reference
-                        </a>
+                        <CustomReferenceLink
+                          value={customUpload.image_url}
+                          label="View uploaded reference"
+                        />
                       )}
                       {customUpload?.whatsapp_number && <small>WhatsApp preview: {customUpload.whatsapp_number}</small>}
                           {customUpload?.base_text && (
@@ -440,13 +442,22 @@ function AddressesTab({
 
 function Profile({ user, profile, onProfileUpdated }) {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState("orders");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const initialTab = PROFILE_TABS.some((tab) => tab.key === requestedTab) ? requestedTab : "orders";
+  const isRecoveryMode = searchParams.get("recovery") === "1";
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [firstName, setFirstName] = useState(profile?.first_name ?? "");
   const [lastName, setLastName] = useState(profile?.last_name ?? "");
   const [phone, setPhone] = useState(profile?.phone ?? "");
   const [saveError, setSaveError] = useState("");
   const [saveSuccess, setSaveSuccess] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState("");
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [ordersError, setOrdersError] = useState("");
@@ -467,6 +478,12 @@ function Profile({ user, profile, onProfileUpdated }) {
     setLastName(profile?.last_name ?? "");
     setPhone(profile?.phone ?? "");
   }, [profile?.first_name, profile?.last_name, profile?.phone]);
+
+  useEffect(() => {
+    if (requestedTab && PROFILE_TABS.some((tab) => tab.key === requestedTab)) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
 
   const displayName = useMemo(() => (
     `${profile?.first_name ?? firstName} ${profile?.last_name ?? lastName}`.trim() ||
@@ -704,6 +721,20 @@ function Profile({ user, profile, onProfileUpdated }) {
 
     try {
       const payload = createAddressPayload();
+      const phoneDigits = payload.phone.replace(/\D/g, "");
+      const pincodeDigits = payload.pincode.replace(/\D/g, "");
+
+      if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+        setAddressSaveError("Please enter a valid 10-digit phone number.");
+        return;
+      }
+
+      if (pincodeDigits.length !== 6) {
+        setAddressSaveError("Please enter a valid 6-digit pincode.");
+        return;
+      }
+
+      payload.pincode = pincodeDigits;
 
       if (payload.is_default) {
         const { error } = await supabase
@@ -820,10 +851,19 @@ function Profile({ user, profile, onProfileUpdated }) {
     setSaveSuccess("");
     setIsSaving(true);
 
+    const trimmedPhone = phone.trim();
+    const phoneDigits = trimmedPhone.replace(/\D/g, "");
+
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      setSaveError("Please enter a valid 10-digit phone number.");
+      setIsSaving(false);
+      return;
+    }
+
     const updates = {
       first_name: firstName.trim(),
       last_name: lastName.trim(),
-      phone: phone.trim(),
+      phone: trimmedPhone,
     };
 
     const { data, error } = await supabase
@@ -842,6 +882,42 @@ function Profile({ user, profile, onProfileUpdated }) {
     onProfileUpdated?.(data);
     setSaveSuccess("Profile saved.");
     setIsSaving(false);
+  };
+
+  const handlePasswordUpdate = async (event) => {
+    event.preventDefault();
+    setPasswordError("");
+    setPasswordSuccess("");
+
+    if (newPassword.length < 8) {
+      setPasswordError("Password must be at least 8 characters long.");
+      return;
+    }
+
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError("Passwords do not match.");
+      return;
+    }
+
+    setIsUpdatingPassword(true);
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+
+    if (error) {
+      setPasswordError(error.message);
+      setIsUpdatingPassword(false);
+      return;
+    }
+
+    setNewPassword("");
+    setConfirmNewPassword("");
+    setPasswordSuccess("Password updated successfully.");
+    setIsUpdatingPassword(false);
+
+    if (isRecoveryMode) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("recovery");
+      setSearchParams(next, { replace: true });
+    }
   };
 
   const handleLogout = async () => {
@@ -938,7 +1014,7 @@ function Profile({ user, profile, onProfileUpdated }) {
 
                       return (
                         <article className="profile-wishlist-card" key={product.id}>
-                          <img src={image} alt={product.name} />
+                          <img src={image} alt={product.name} loading="lazy" decoding="async" />
                           <div className="profile-wishlist-info">
                             <h3>{product.name}</h3>
                             <strong>
@@ -1040,6 +1116,44 @@ function Profile({ user, profile, onProfileUpdated }) {
 
                   <button className="primary" type="submit" disabled={isSaving}>
                     {isSaving ? "Saving..." : "Save Profile"}
+                  </button>
+                </form>
+
+                <form className="profile-form mt-2" onSubmit={handlePasswordUpdate}>
+                  <h3>{isRecoveryMode ? "Set Your New Password" : "Change Password"}</h3>
+                  <fieldset>
+                    <label htmlFor="profileNewPassword">New Password</label>
+                    <input
+                      id="profileNewPassword"
+                      type="password"
+                      minLength={8}
+                      autoComplete="new-password"
+                      placeholder="At least 8 characters"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      required
+                    />
+                  </fieldset>
+
+                  <fieldset>
+                    <label htmlFor="profileConfirmNewPassword">Confirm New Password</label>
+                    <input
+                      id="profileConfirmNewPassword"
+                      type="password"
+                      minLength={8}
+                      autoComplete="new-password"
+                      placeholder="Confirm new password"
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      required
+                    />
+                  </fieldset>
+
+                  {passwordError && <p className="profile-error text-error">{passwordError}</p>}
+                  {passwordSuccess && <p className="profile-error text-success">{passwordSuccess}</p>}
+
+                  <button className="secondary" type="submit" disabled={isUpdatingPassword}>
+                    {isUpdatingPassword ? "Updating..." : "Update Password"}
                   </button>
                 </form>
               </>

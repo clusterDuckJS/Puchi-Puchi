@@ -10,6 +10,7 @@ function AdminLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
 
@@ -41,6 +42,7 @@ function AdminLogin() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setAuthError("");
+    setAuthNotice("");
     setIsSubmitting(true);
 
     const { data: authData, error: signInError } = await supabase.auth.signInWithPassword({
@@ -77,6 +79,27 @@ function AdminLogin() {
     }
 
     navigate("/admin", { replace: true });
+  };
+
+  const handlePasswordReset = async () => {
+    setAuthError("");
+    setAuthNotice("");
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setAuthError("Enter your admin email first to receive a password reset link.");
+      return;
+    }
+
+    const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+      redirectTo: `${window.location.origin}/profile?tab=settings&recovery=1`,
+    });
+
+    if (error) {
+      setAuthError(error.message);
+    } else {
+      setAuthNotice("If an account exists for that email, a reset link has been sent.");
+    }
   };
 
   const handleGoogleLogin = async () => {
@@ -136,6 +159,15 @@ function AdminLogin() {
         </fieldset>
 
         {authError && <p className="admin-auth-error text-error">{authError}</p>}
+        {authNotice && <p className="admin-auth-error text-success">{authNotice}</p>}
+
+        <button
+          type="button"
+          className="auth-forgot-link"
+          onClick={handlePasswordReset}
+        >
+          Forgot password?
+        </button>
 
         <button className="primary admin-login-submit w-100" type="submit" disabled={isSubmitting || isGoogleSubmitting}>
           <LuLock />

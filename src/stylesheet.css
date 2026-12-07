@@ -328,6 +328,31 @@ button {
   font-weight: 800;
 }
 
+.custom-reference-link-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.custom-reference-link-btn {
+  display: inline;
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: 0.9rem;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.custom-reference-link-btn:hover {
+  opacity: 0.85;
+}
+
 /* =========================================END----CARD----END========================================= */
 
 /* =================================ICONS================================= */

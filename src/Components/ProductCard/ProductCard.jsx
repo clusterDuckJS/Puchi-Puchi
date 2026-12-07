@@ -17,14 +17,17 @@ function ProductCard({ product, onClick }) {
     variants[0]?.image_url ||
     product.image_url ||
     PRODUCT_PLACEHOLDER_IMAGE
+  const productPath = product.id ? `/product/${product.slug || product.id}` : null
 
   return (
-    <div onClick={() => onClick(product)} className="product-card card pointer">
+    <article className="product-card card">
       <div className="img-wrapper">
         <img
           src={image}
           alt={product.name}
           className="product-image"
+          loading="lazy"
+          decoding="async"
         />
       </div>
 
@@ -42,10 +45,9 @@ function ProductCard({ product, onClick }) {
         {activeVariants.length > 1 ? `From ${formattedPrice}` : formattedPrice}
       </h5>
 
-      {product.id ? (
+      {productPath ? (
         <NavLink
-        to={`/product/${product.slug || product.id}`}
-          onClick={(event) => event.stopPropagation()}
+          to={productPath}
           className="secondary mt-1 product-card-link"
         >
           View Details
@@ -53,16 +55,13 @@ function ProductCard({ product, onClick }) {
       ) : (
         <button
           type="button"
-          onClick={(event) => {
-            event.stopPropagation()
-            onClick(product)
-          }}
+          onClick={() => onClick?.(product)}
           className="secondary mt-1"
         >
           View Details
         </button>
       )}
-    </div>
+    </article>
   )
 }
 

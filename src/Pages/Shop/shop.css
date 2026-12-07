@@ -100,6 +100,71 @@
     outline-offset: 3px;
 }
 
+.shop-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: min(100%, 74rem);
+    margin: -1.35rem auto 1.75rem;
+}
+
+.shop-result-count {
+    color: #8d6b75;
+    font-size: 0.92rem;
+    font-weight: 700;
+}
+
+.shop-toolbar-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.shop-stock-toggle {
+    min-height: 2.35rem;
+    padding: 0.45rem 1rem;
+    border: 1px solid #f0c6d3;
+    background: #fffafd;
+    color: #5c3944;
+    font-size: 0.88rem;
+    font-weight: 700;
+}
+
+.shop-stock-toggle.active {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+    color: #fff;
+}
+
+.shop-sort-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    color: #6f4d58;
+    font-size: 0.88rem;
+    font-weight: 700;
+}
+
+.shop-sort-label select {
+    min-height: 2.35rem;
+    padding: 0.35rem 0.95rem;
+    border: 1px solid #f0c6d3;
+    background: #fffafd;
+    color: #442632;
+    font-size: 0.88rem;
+    font-weight: 700;
+}
+
+.shop-load-more {
+    display: flex;
+    justify-content: center;
+    margin-top: 2.5rem;
+}
+
 .shop-product-grid,
 .shop-status-grid {
     display: grid;

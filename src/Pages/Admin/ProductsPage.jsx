@@ -10,6 +10,7 @@ import {
   LuX,
 } from "react-icons/lu";
 import { parseListField, PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products";
+import { invalidateCatalogCache } from "../../utils/catalogCache";
 import { isTimeoutError, withRequestTimeout } from "../../utils/request";
 import { sanitizeRichText, stripRichText } from "../../utils/richText";
 import { supabase } from "../../utils/supabase";
@@ -821,6 +822,7 @@ function ProductsPage() {
       }
     }
 
+    invalidateCatalogCache();
     await fetchProducts();
     setSaving(false);
     setModalMode(null);
@@ -856,6 +858,7 @@ function ProductsPage() {
       return;
     }
 
+    invalidateCatalogCache();
     await fetchProducts();
   };
 
@@ -886,6 +889,7 @@ function ProductsPage() {
       }
     }
 
+    invalidateCatalogCache();
     await fetchProducts();
   };
 

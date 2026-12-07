@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import Header from './Components/Header/Header'
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import Footer from './Components/Footer/Footer';
 import { STORE_PAUSED } from './utils/siteStatus';
 import { supabase } from './utils/supabase';
@@ -21,14 +21,17 @@ const PaymentStatus = lazy(() => import('./Pages/PaymentStatus/PaymentStatus'));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
+  const navigationType = useNavigationType();
 
   useEffect(() => {
     if ("scrollRestoration" in window.history) {
-      window.history.scrollRestoration = "manual";
+      window.history.scrollRestoration = "auto";
     }
 
-    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  }, [pathname]);
+    if (navigationType !== "POP") {
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    }
+  }, [pathname, navigationType]);
 
   return null;
 }
@@ -148,6 +151,10 @@ function App() {
 
         setSession(nextSession);
         setAuthLoading(false);
+
+        if (event === "PASSWORD_RECOVERY") {
+          navigate("/profile?tab=settings&recovery=1");
+        }
 
         if (event === "SIGNED_OUT") {
           setProfile(null);
@@ -285,7 +292,7 @@ function App() {
               )
             }
           />
-          {STORE_PAUSED && <Route path="*" element={<Navigate to="/" replace />} />}
+          {STORE_PAUSED && <Route path="*" element={<Paused />} />}
         </Routes>
       </Suspense>
 

@@ -1,0 +1,226 @@
+import { sortGalleryItemsNewestFirst } from "./mediaHelpers";
+import { supabase } from "./supabase";
+import { withRequestTimeout } from "./request";
+
+export { sortGalleryItemsNewestFirst };
+
+const CATALOG_CACHE_KEY = "puchi-catalog-cache-v1";
+const GALLERY_CACHE_KEY = "puchi-gallery-cache-v1";
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+export const GALLERY_BUCKET = "site-assets";
+export const GALLERY_FOLDER = "gallery";
+const IMAGE_EXTENSIONS = new Set(["avif", "gif", "jpeg", "jpg", "png", "webp"]);
+
+const memoryCache = new Map();
+const inFlightRequests = new Map();
+
+const PRODUCT_SELECT = `
+  id,
+  slug,
+  name,
+  category,
+  categories,
+  description,
+  is_custom,
+  is_active,
+  is_featured,
+  is_best_seller,
+  is_new_arrival,
+  allow_custom_name,
+  allow_name_plate,
+  allow_product_box,
+  created_at,
+  product_variants (
+    id,
+    name,
+    price,
+    discount_price,
+    stock,
+    image_url,
+    image_urls,
+    is_active
+  )
+`;
+
+const readCache = (key) => {
+  const now = Date.now();
+  const inMemory = memoryCache.get(key);
+  if (inMemory && inMemory.expiresAt > now) {
+    return inMemory.data;
+  }
+
+  if (typeof window === "undefined") return null;
+
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.expiresAt <= now) {
+      window.sessionStorage.removeItem(key);
+      return null;
+    }
+
+    memoryCache.set(key, parsed);
+    return parsed.data;
+  } catch {
+    return null;
+  }
+};
+
+const writeCache = (key, data, ttlMs = CACHE_TTL_MS) => {
+  const entry = {
+    data,
+    expiresAt: Date.now() + ttlMs,
+  };
+
+  memoryCache.set(key, entry);
+
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.setItem(key, JSON.stringify(entry));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }
+};
+
+export const invalidateCatalogCache = () => {
+  memoryCache.delete(CATALOG_CACHE_KEY);
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.removeItem(CATALOG_CACHE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+};
+
+export const invalidateGalleryCache = () => {
+  memoryCache.delete(GALLERY_CACHE_KEY);
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.removeItem(GALLERY_CACHE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+};
+
+const dedupeRequest = (key, loader) => {
+  if (inFlightRequests.has(key)) {
+    return inFlightRequests.get(key);
+  }
+
+  const promise = Promise.resolve()
+    .then(loader)
+    .finally(() => {
+      inFlightRequests.delete(key);
+    });
+
+  inFlightRequests.set(key, promise);
+  return promise;
+};
+
+export const fetchActiveProducts = async ({ forceRefresh = false } = {}) => {
+  if (!forceRefresh) {
+    const cached = readCache(CATALOG_CACHE_KEY);
+    if (cached) return cached;
+  }
+
+  return dedupeRequest(CATALOG_CACHE_KEY, async () => {
+    const { data, error } = await withRequestTimeout(
+      supabase
+        .from("products")
+        .select(PRODUCT_SELECT)
+        .eq("is_active", true)
+        .order("created_at", { ascending: false }),
+    );
+
+    if (error) throw error;
+
+    const products = data || [];
+    writeCache(CATALOG_CACHE_KEY, products);
+    return products;
+  });
+};
+
+export const fetchProductDetailsByKey = async (productKey, { isUuid = false } = {}) => {
+  let query = supabase
+    .from("products")
+    .select(PRODUCT_SELECT);
+
+  query = isUuid
+    ? query.eq("id", productKey)
+    : query.eq("slug", productKey);
+
+  const { data, error } = await withRequestTimeout(query.single());
+
+  if (error) throw error;
+
+  return data;
+};
+
+export const isGalleryImageFile = (fileName = "") => {
+  const extension = String(fileName).split(".").pop()?.toLowerCase();
+  return IMAGE_EXTENSIONS.has(extension);
+};
+
+export const fetchGalleryImages = async ({ forceRefresh = false } = {}) => {
+  if (!forceRefresh) {
+    const cached = readCache(GALLERY_CACHE_KEY);
+    if (cached) return cached;
+  }
+
+  return dedupeRequest(GALLERY_CACHE_KEY, async () => {
+    const pageSize = 100;
+    let offset = 0;
+    const allFiles = [];
+
+    while (true) {
+      const { data, error } = await withRequestTimeout(
+        supabase.storage
+          .from(GALLERY_BUCKET)
+          .list(GALLERY_FOLDER, {
+            limit: pageSize,
+            offset,
+            sortBy: {
+              column: "created_at",
+              order: "desc",
+            },
+          }),
+      );
+
+      if (error) throw error;
+
+      const batch = data || [];
+      allFiles.push(...batch);
+
+      if (batch.length < pageSize) break;
+      offset += pageSize;
+    }
+
+    const mapped = allFiles
+      .filter((file) => file.name && isGalleryImageFile(file.name))
+      .map((file) => {
+        const path = `${GALLERY_FOLDER}/${file.name}`;
+        const { data: publicUrlData } = supabase.storage
+          .from(GALLERY_BUCKET)
+          .getPublicUrl(path);
+
+        return {
+          id: file.id || path,
+          name: file.name,
+          path,
+          url: publicUrlData.publicUrl,
+          createdAt: file.created_at || file.updated_at || null,
+          updatedAt: file.updated_at || file.created_at || null,
+        };
+      });
+
+    const sorted = sortGalleryItemsNewestFirst(mapped);
+    writeCache(GALLERY_CACHE_KEY, sorted);
+    return sorted;
+  });
+};

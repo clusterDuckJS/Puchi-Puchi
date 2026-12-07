@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import ProductCard from '../../Components/ProductCard/ProductCard'
-import { supabase } from '../../utils/supabase'
-import { parseListField } from '../../utils/products'
-import { isTimeoutError, withRequestTimeout } from '../../utils/request'
+import { fetchActiveProducts } from '../../utils/catalogCache'
+import { getLowestVariantPrice, parseListField } from '../../utils/products'
+import { isTimeoutError } from '../../utils/request'
 import { stripRichText } from '../../utils/richText'
 import './shop.css'
+
+const PAGE_SIZE = 12
 
 const normalizeCategory = (category) => category?.trim().toLowerCase() || ''
 
@@ -22,42 +24,32 @@ const formatCategory = (category) => {
     .join(' ')
 }
 
+const isProductInStock = (product) => (product.product_variants || [])
+  .some((variant) => variant.is_active !== false && Number(variant.stock || 0) > 0)
+
 function Shop() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const searchTerm = searchParams.get('search')?.trim() || ''
+  const selectedCategory = normalizeCategory(searchParams.get('category')) || 'all'
+  const sortOrder = searchParams.get('sort') || 'newest'
+  const inStockOnly = searchParams.get('inStock') === '1'
   const [products, setProducts] = useState([])
-  const [selectedCategory, setSelectedCategory] = useState('all')
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
 
   useEffect(() => {
     let isCurrent = true
 
-    const fetchProducts = async () => {
+    const loadProducts = async () => {
       setLoading(true)
       setErrorMessage('')
 
       try {
-        const { data, error } = await withRequestTimeout(supabase
-          .from('products')
-          .select(`
-            *,
-            product_variants (
-              *
-            )
-          `)
-          .eq('is_active', true))
-
+        const data = await fetchActiveProducts()
         if (!isCurrent) return
-
-        if (error) {
-          console.error('Shop products error:', error)
-          setErrorMessage('We could not load the collection right now.')
-          setProducts([])
-        } else {
-          setProducts(data || [])
-        }
+        setProducts(data || [])
       } catch (error) {
         if (isCurrent) {
           console.error('Shop products error:', error)
@@ -75,12 +67,26 @@ function Shop() {
       }
     }
 
-    fetchProducts()
+    loadProducts()
 
     return () => {
       isCurrent = false
     }
   }, [])
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE)
+  }, [selectedCategory, searchTerm, sortOrder, inStockOnly])
+
+  const updateFilterParam = (key, value) => {
+    const next = new URLSearchParams(searchParams)
+    if (!value || value === 'all' || value === 'newest') {
+      next.delete(key)
+    } else {
+      next.set(key, value)
+    }
+    setSearchParams(next, { replace: true })
+  }
 
   const categories = useMemo(() => {
     const categoryMap = new Map()
@@ -104,12 +110,13 @@ function Shop() {
   const filteredProducts = useMemo(() => {
     const normalizedSearchTerm = searchTerm.toLowerCase()
 
-    return products.filter((product) => {
+    const filtered = products.filter((product) => {
       const matchesCategory = selectedCategory === 'all' || (
         getProductCategories(product).some((category) => normalizeCategory(category) === selectedCategory)
       )
 
       if (!matchesCategory) return false
+      if (inStockOnly && !isProductInStock(product)) return false
       if (!normalizedSearchTerm) return true
 
       const searchableText = [
@@ -121,7 +128,24 @@ function Shop() {
 
       return searchableText.includes(normalizedSearchTerm)
     })
-  }, [products, selectedCategory, searchTerm])
+
+    if (sortOrder === 'price-asc') {
+      return [...filtered].sort((a, b) => (
+        getLowestVariantPrice(a.product_variants) - getLowestVariantPrice(b.product_variants)
+      ))
+    }
+
+    if (sortOrder === 'price-desc') {
+      return [...filtered].sort((a, b) => (
+        getLowestVariantPrice(b.product_variants) - getLowestVariantPrice(a.product_variants)
+      ))
+    }
+
+    return filtered
+  }, [products, selectedCategory, searchTerm, inStockOnly, sortOrder])
+
+  const visibleProducts = filteredProducts.slice(0, visibleCount)
+  const hasMoreProducts = visibleProducts.length < filteredProducts.length
 
   return (
     <main className="shop-page">
@@ -138,7 +162,7 @@ function Shop() {
             <p>
               Search results for <strong>{searchTerm}</strong>
             </p>
-            <button type="button" onClick={() => setSearchParams({})}>
+            <button type="button" onClick={() => updateFilterParam('search', '')}>
               Clear
             </button>
           </div>
@@ -151,11 +175,43 @@ function Shop() {
                 key={category.key}
                 type="button"
                 className={`shop-filter-pill ${selectedCategory === category.key ? 'active' : ''}`}
-                onClick={() => setSelectedCategory(category.key)}
+                onClick={() => updateFilterParam('category', category.key)}
               >
                 {category.label}
               </button>
             ))}
+          </div>
+        )}
+
+        {!loading && !errorMessage && products.length > 0 && (
+          <div className="shop-toolbar">
+            <span className="shop-result-count">
+              Showing {visibleProducts.length} of {filteredProducts.length} figurine{filteredProducts.length === 1 ? '' : 's'}
+            </span>
+
+            <div className="shop-toolbar-controls">
+              <button
+                type="button"
+                className={`shop-stock-toggle ${inStockOnly ? 'active' : ''}`}
+                onClick={() => updateFilterParam('inStock', inStockOnly ? '' : '1')}
+                aria-pressed={inStockOnly}
+              >
+                In stock only
+              </button>
+
+              <label className="shop-sort-label">
+                <span>Sort</span>
+                <select
+                  value={sortOrder}
+                  onChange={(event) => updateFilterParam('sort', event.target.value)}
+                  aria-label="Sort products"
+                >
+                  <option value="newest">Newest</option>
+                  <option value="price-asc">Price: Low to High</option>
+                  <option value="price-desc">Price: High to Low</option>
+                </select>
+              </label>
+            </div>
           </div>
         )}
 
@@ -184,20 +240,34 @@ function Shop() {
           </p>
         )}
 
-        {!loading && !errorMessage && filteredProducts.length > 0 && (
-          <div className="shop-product-grid">
-            {filteredProducts.map((product) => (
-              <ProductCard
-                key={product.id}
-                product={{
-                  ...product,
-                  categories: getProductCategories(product).map(formatCategory),
-                  category: formatCategory(getProductCategories(product)[0] || product.category),
-                }}
-                onClick={(selectedProduct) => navigate(`/product/${selectedProduct.slug || selectedProduct.id}`)}
-              />
-            ))}
-          </div>
+        {!loading && !errorMessage && visibleProducts.length > 0 && (
+          <>
+            <div className="shop-product-grid">
+              {visibleProducts.map((product) => (
+                <ProductCard
+                  key={product.id}
+                  product={{
+                    ...product,
+                    categories: getProductCategories(product).map(formatCategory),
+                    category: formatCategory(getProductCategories(product)[0] || product.category),
+                  }}
+                  onClick={(selectedProduct) => navigate(`/product/${selectedProduct.slug || selectedProduct.id}`)}
+                />
+              ))}
+            </div>
+
+            {hasMoreProducts && (
+              <div className="shop-load-more">
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                >
+                  Show More Figurines ({filteredProducts.length - visibleProducts.length} more)
+                </button>
+              </div>
+            )}
+          </>
         )}
       </section>
     </main>

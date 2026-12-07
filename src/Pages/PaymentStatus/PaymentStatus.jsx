@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { NavLink, useSearchParams } from "react-router-dom"
 import { LuCircleAlert, LuCircleCheck, LuLoaderCircle, LuRefreshCw } from "react-icons/lu"
 import { notifyCartUpdated } from "../../utils/cart"
@@ -6,6 +6,9 @@ import { isTimeoutError, withRequestTimeout } from "../../utils/request"
 import { STORE_PAUSED } from "../../utils/siteStatus"
 import { supabase } from "../../utils/supabase"
 import "./payment-status.css"
+
+const MAX_AUTO_POLLS = 3
+const AUTO_POLL_DELAY_MS = 4000
 
 const statusCopy = {
   PAID: {
@@ -15,7 +18,7 @@ const statusCopy = {
   },
   ACTIVE: {
     title: "Payment is still pending",
-    message: "Cashfree has not confirmed this payment yet. Please check again in a moment.",
+    message: "Cashfree has not confirmed this payment yet. We will check automatically or you can refresh below.",
     tone: "pending",
   },
   EXPIRED: {
@@ -30,17 +33,25 @@ function PaymentStatus() {
   const [loading, setLoading] = useState(true)
   const [result, setResult] = useState(null)
   const [errorMessage, setErrorMessage] = useState("")
+  const [requiresAuth, setRequiresAuth] = useState(false)
+  const pollCountRef = useRef(0)
+  const pollTimerRef = useRef(null)
   const orderId = searchParams.get("order_id")
 
-  const verifyPayment = useCallback(async () => {
+  const verifyPayment = useCallback(async ({ isAutoPoll = false } = {}) => {
     if (!orderId) {
       setErrorMessage("We could not find a Cashfree order id in this return link.")
       setLoading(false)
       return
     }
 
+    if (!isAutoPoll) {
+      pollCountRef.current = 0
+    }
+
     setLoading(true)
     setErrorMessage("")
+    setRequiresAuth(false)
 
     try {
       const { data, error } = await withRequestTimeout(supabase.functions.invoke("verify-cashfree-order", {
@@ -53,14 +64,28 @@ function PaymentStatus() {
 
       if (data?.order_status === "PAID") {
         notifyCartUpdated()
+        return
+      }
+
+      if (data?.order_status === "ACTIVE" && pollCountRef.current < MAX_AUTO_POLLS) {
+        pollCountRef.current += 1
+        pollTimerRef.current = window.setTimeout(() => {
+          verifyPayment({ isAutoPoll: true })
+        }, AUTO_POLL_DELAY_MS)
       }
     } catch (error) {
       console.error("Payment verification error:", error)
-      setErrorMessage(
-        isTimeoutError(error)
-          ? "Payment verification is taking too long. Please refresh in a moment."
-          : error.message || "We could not verify this payment."
-      )
+      const status = error?.context?.status
+      if (status === 401) {
+        setRequiresAuth(true)
+        setErrorMessage("Please log in to your Puchi Puchi account to view and verify this payment status.")
+      } else {
+        setErrorMessage(
+          isTimeoutError(error)
+            ? "Payment verification is taking too long. Please refresh in a moment."
+            : error.message || "We could not verify this payment."
+        )
+      }
     } finally {
       setLoading(false)
     }
@@ -68,6 +93,12 @@ function PaymentStatus() {
 
   useEffect(() => {
     verifyPayment()
+
+    return () => {
+      if (pollTimerRef.current) {
+        window.clearTimeout(pollTimerRef.current)
+      }
+    }
   }, [verifyPayment])
 
   const copy = result
@@ -129,8 +160,11 @@ function PaymentStatus() {
             </>
           ) : (
             <>
+              {requiresAuth && (
+                <NavLink to="/profile">Log In to Account</NavLink>
+              )}
               {!loading && orderId && (
-                <button type="button" onClick={verifyPayment}>
+                <button type="button" onClick={() => verifyPayment()}>
                   <LuRefreshCw /> Check Again
                 </button>
               )}
