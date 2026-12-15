@@ -23,6 +23,14 @@ import {
   shouldTrackAnalytics,
   toRupees,
 } from "./analytics.js";
+import {
+  buildDailyRevenueSeries,
+  calculateDeltaPercent,
+  computeDashboardIntelligence,
+  formatCompactCurrency,
+  formatDuration,
+  formatPercent,
+} from "../Pages/Admin/analyticsMetrics.js";
 
 test("parseListField handles arrays, comma-separated strings, and empty values", () => {
   assert.deepEqual(parseListField([" Anime ", "", "Chibi"]), ["Anime", "Chibi"]);
@@ -168,4 +176,109 @@ test("buildGaItem converts paise prices to INR rupees and maps product metadata"
       index: 0,
     },
   );
+});
+
+test("dashboard metrics helpers compute deltas, durations, daily revenue series, and intelligence KPIs", () => {
+  assert.equal(calculateDeltaPercent(150, 100), 50);
+  assert.equal(calculateDeltaPercent(50, 100), -50);
+  assert.equal(calculateDeltaPercent(100, 0), 100);
+  assert.equal(calculateDeltaPercent(0, 0), 0);
+
+  assert.equal(formatDuration(45), "45s");
+  assert.equal(formatDuration(125), "2m 05s");
+  assert.equal(formatPercent(0.642, 1), "64.2%");
+  assert.equal(formatCompactCurrency(12500), "₹12.5k");
+  assert.equal(formatCompactCurrency(150000), "₹1.50L");
+
+  const now = new Date("2026-12-16T12:00:00.000Z");
+  const orders = [
+    {
+      id: "ord-1",
+      user_id: "u1",
+      status: "paid",
+      total_amount: 150000,
+      created_at: "2026-12-15T10:00:00.000Z",
+      paid_at: "2026-12-15T10:00:00.000Z",
+      shipping_method: "priority",
+      has_insurance: true,
+      crafting_speed: "priority",
+      delivery_address: { city: "Bengaluru", state: "Karnataka" },
+      order_items: [
+        {
+          id: "i1",
+          quantity: 2,
+          price: 60000,
+          products: { id: "p1", name: "Miso Cat", categories: ["Pets", "Chibi"] },
+          custom_uploads: [{ id: "cu1", image_url: "u1/ref.webp", product_box: true, base_text: "Miso", custom_text_type: "name_plate" }],
+        },
+      ],
+    },
+    {
+      id: "ord-2",
+      user_id: "u1",
+      status: "delivered",
+      total_amount: 90000,
+      created_at: "2026-12-10T10:00:00.000Z",
+      paid_at: "2026-12-10T10:00:00.000Z",
+      shipping_method: "standard",
+      has_insurance: false,
+      crafting_speed: "standard",
+      delivery_address: { city: "Mumbai", state: "Maharashtra" },
+      order_items: [
+        {
+          id: "i2",
+          quantity: 1,
+          price: 90000,
+          products: { id: "p2", name: "Pixel Hero", categories: ["Gaming"] },
+          custom_uploads: [],
+        },
+      ],
+    },
+    {
+      id: "ord-pending",
+      user_id: "u2",
+      status: "pending",
+      total_amount: 50000,
+      created_at: "2026-12-16T08:00:00.000Z",
+      checkout_started_at: "2026-12-16T08:05:00.000Z",
+      order_items: [{ id: "i3", quantity: 1, price: 50000, products: { id: "p1", name: "Miso Cat" } }],
+    },
+  ];
+
+  const series = buildDailyRevenueSeries(orders, "7d", now);
+  assert.equal(series.length, 7);
+  assert.equal(series.reduce((sum, day) => sum + day.revenuePaise, 0), 240000);
+
+  const summary = computeDashboardIntelligence({
+    orders,
+    profiles: [
+      { id: "u1", created_at: "2026-12-01T00:00:00.000Z" },
+      { id: "u2", created_at: "2026-12-14T00:00:00.000Z" },
+    ],
+    products: [
+      {
+        id: "p1",
+        name: "Miso Cat",
+        is_active: true,
+        product_variants: [{ id: "v1", name: "Standard", stock: 2, is_active: true }],
+      },
+    ],
+    reviews: [
+      { id: "r1", rating: 5, is_approved: true },
+      { id: "r2", rating: 4, is_approved: false },
+    ],
+    rangeKey: "30d",
+    nowValue: now,
+  });
+
+  assert.equal(summary.kpis.revenuePaise, 240000);
+  assert.equal(summary.kpis.paidOrdersCount, 2);
+  assert.equal(summary.kpis.aovPaise, 120000);
+  assert.equal(summary.kpis.repeatCustomerRate, 1);
+  assert.equal(summary.kpis.lowStockCount, 1);
+  assert.equal(summary.kpis.pendingReviewsCount, 1);
+  assert.equal(summary.checkoutFunnel.activeCarts, 1);
+  assert.equal(summary.checkoutFunnel.startedCheckout, 1);
+  assert.equal(summary.checkoutFunnel.completedOrders, 2);
+  assert.equal(summary.topProducts[0].name, "Miso Cat");
 });

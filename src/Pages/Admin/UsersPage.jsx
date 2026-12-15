@@ -14,6 +14,7 @@ import {
 function UsersPage() {
   const [userRows, setUserRows] = useState([]);
   const [query, setQuery] = useState("");
+  const [sortBy, setSortBy] = useState("recent");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -66,10 +67,10 @@ function UsersPage() {
           totalSpent: stats.spent,
         };
       }));
-    } catch (error) {
-      console.error("Admin users error:", error);
+    } catch (fetchError) {
+      console.error("Admin users error:", fetchError);
       setError(
-        isTimeoutError(error)
+        isTimeoutError(fetchError)
           ? "Users are taking too long to load. Please refresh in a moment."
           : "We could not load users right now.",
       );
@@ -83,57 +84,121 @@ function UsersPage() {
     fetchUsers();
   }, [fetchUsers]);
 
+  const customerSummary = useMemo(() => {
+    const payingCustomers = userRows.filter((u) => u.orderCount > 0);
+    const repeatBuyers = userRows.filter((u) => u.orderCount >= 2);
+    const totalLtv = payingCustomers.reduce((sum, u) => sum + u.totalSpent, 0);
+
+    return {
+      total: userRows.length,
+      payingCount: payingCustomers.length,
+      repeatCount: repeatBuyers.length,
+      avgLtv: payingCustomers.length > 0 ? Math.round(totalLtv / payingCustomers.length) : 0,
+    };
+  }, [userRows]);
+
   const filteredUsers = useMemo(() => {
     const searchTerm = query.trim().toLowerCase();
 
-    if (!searchTerm) return userRows;
+    const matching = !searchTerm
+      ? userRows
+      : userRows.filter((user) => (
+        [
+          user.id,
+          user.display_id,
+          user.name,
+          user.email,
+        ].filter(Boolean).join(" ").toLowerCase().includes(searchTerm)
+      ));
 
-    return userRows.filter((user) => (
-      [
-        user.id,
-        user.display_id,
-        user.name,
-        user.email,
-      ].filter(Boolean).join(" ").toLowerCase().includes(searchTerm)
-    ));
-  }, [query, userRows]);
+    if (sortBy === "spent") {
+      return [...matching].sort((a, b) => b.totalSpent - a.totalSpent || b.orderCount - a.orderCount);
+    }
+
+    if (sortBy === "orders") {
+      return [...matching].sort((a, b) => b.orderCount - a.orderCount || b.totalSpent - a.totalSpent);
+    }
+
+    return matching;
+  }, [query, sortBy, userRows]);
 
   return (
     <>
       <PageHeader
-        title="Users"
-        description="All registered customers."
-        action={<SearchField placeholder="Search users..." value={query} onChange={setQuery} />}
+        eyebrow={`${customerSummary.total} registered account${customerSummary.total === 1 ? "" : "s"}`}
+        title="Customers"
+        description="Registered customers, lifetime spend, and repeat purchase behavior."
+        action={
+          <div className="admin-header-controls">
+            <select
+              className="admin-product-status-filter"
+              value={sortBy}
+              onChange={(event) => setSortBy(event.target.value)}
+              aria-label="Sort customers"
+            >
+              <option value="recent">Newest first</option>
+              <option value="spent">Highest spend</option>
+              <option value="orders">Most orders</option>
+            </select>
+            <SearchField placeholder="Search customers..." value={query} onChange={setQuery} />
+          </div>
+        }
       />
 
-      {loading && <p className="admin-status-message">Loading users...</p>}
+      {!loading && !error && (
+        <div className="admin-mini-summary-row">
+          <div className="admin-mini-stat">
+            <span>Total Accounts</span>
+            <strong>{customerSummary.total}</strong>
+          </div>
+          <div className="admin-mini-stat">
+            <span>Paying Customers</span>
+            <strong>{customerSummary.payingCount}</strong>
+          </div>
+          <div className="admin-mini-stat">
+            <span>Repeat Buyers (2+)</span>
+            <strong>{customerSummary.repeatCount}</strong>
+          </div>
+          <div className="admin-mini-stat">
+            <span>Avg Customer LTV</span>
+            <strong>{currency.format(customerSummary.avgLtv / 100)}</strong>
+          </div>
+        </div>
+      )}
+
+      {loading && <p className="admin-status-message">Loading customers...</p>}
       {!loading && error && <p className="admin-status-message text-error">{error}</p>}
       {!loading && !error && filteredUsers.length === 0 && (
-        <p className="admin-status-message">No users found.</p>
+        <p className="admin-status-message">No customers found.</p>
       )}
 
       {!loading && !error && filteredUsers.length > 0 && (
-        <div className="admin-table-card">
+        <div className="admin-table-card" tabIndex={0} role="region" aria-label="Customers directory">
           <table>
+            <caption className="visually-hidden">Registered customers directory</caption>
             <thead>
               <tr>
-                <th>User ID</th>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Joined</th>
-                <th>Orders</th>
-                <th>Total Spent</th>
+                <th scope="col">User ID</th>
+                <th scope="col">Name</th>
+                <th scope="col">Email</th>
+                <th scope="col">Joined</th>
+                <th scope="col">Orders</th>
+                <th scope="col">Total Spent</th>
               </tr>
             </thead>
             <tbody>
               {filteredUsers.map((user) => (
                 <tr key={user.id}>
-                  <td>{user.display_id}</td>
-                  <td>{user.name}</td>
+                  <td>#{user.display_id}</td>
+                  <td><strong>{user.name}</strong></td>
                   <td>{user.email || "No email saved"}</td>
                   <td>{formatShortDate(user.created_at) || "Unknown"}</td>
-                  <td>{user.orderCount}</td>
-                  <td>{currency.format(user.totalSpent / 100)}</td>
+                  <td>
+                    <span className={`admin-status ${user.orderCount >= 2 ? "accent" : ""}`}>
+                      {user.orderCount}
+                    </span>
+                  </td>
+                  <td><strong>{currency.format(user.totalSpent / 100)}</strong></td>
                 </tr>
               ))}
             </tbody>

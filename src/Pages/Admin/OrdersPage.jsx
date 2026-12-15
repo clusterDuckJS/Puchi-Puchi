@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { GIFT_BOX_FEE } from "../../utils/cart";
 import {
   formatOrderNumber,
@@ -142,14 +143,28 @@ function OrderTrackingForm({ order, isSaving, onSave }) {
 }
 
 function OrdersPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [orderRows, setOrderRows] = useState([]);
   const [profilesById, setProfilesById] = useState({});
   const [query, setQuery] = useState("");
+  const stageFilter = searchParams.get("stage") || "all";
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [savingStatusId, setSavingStatusId] = useState("");
   const [savingTrackingId, setSavingTrackingId] = useState("");
   const [timelineSort, setTimelineSort] = useState("desc");
+
+  const handleStageFilterChange = (nextStage) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (nextStage === "all") {
+        next.delete("stage");
+      } else {
+        next.set("stage", nextStage);
+      }
+      return next;
+    }, { replace: true });
+  };
 
   const fetchOrders = useCallback(async () => {
     setLoading(true);
@@ -423,9 +438,13 @@ function OrdersPage() {
   const filteredOrders = useMemo(() => {
     const searchTerm = query.trim().toLowerCase();
 
-    if (!searchTerm) return orderRows;
-
     return orderRows.filter((order) => {
+      if (stageFilter !== "all" && getAdminOrderStatusValue(order.status) !== stageFilter) {
+        return false;
+      }
+
+      if (!searchTerm) return true;
+
       const customer = getCustomer(order);
       const itemsText = (order.order_items || []).map((item) => {
         const customUpload = item.custom_uploads?.[0] || {};
@@ -456,7 +475,7 @@ function OrdersPage() {
         itemsText,
       ].filter(Boolean).join(" ").toLowerCase().includes(searchTerm);
     });
-  }, [getCustomer, orderRows, query]);
+  }, [getCustomer, orderRows, query, stageFilter]);
 
   const sortedOrders = useMemo(() => {
     const direction = timelineSort === "asc" ? 1 : -1;
@@ -476,20 +495,53 @@ function OrdersPage() {
   return (
     <>
       <PageHeader
+        eyebrow={`${orderRows.length} non-pending order${orderRows.length === 1 ? "" : "s"}`}
         title="Orders"
-        description="Manage all customer orders and production status."
-        action={<SearchField placeholder="Search orders..." value={query} onChange={setQuery} />}
+        description="Manage all customer orders, tracking details, and workshop production stages."
+        action={<SearchField placeholder="Search orders, names, tracking..." value={query} onChange={setQuery} />}
       />
+
+      {!loading && !error && orderRows.length > 0 && (
+        <div className="admin-filter-strip" role="group" aria-label="Filter orders by stage">
+          <button
+            type="button"
+            className={`admin-filter-pill ${stageFilter === "all" ? "is-active" : ""}`}
+            aria-pressed={stageFilter === "all"}
+            onClick={() => handleStageFilterChange("all")}
+          >
+            <span>All</span>
+            <strong>{orderRows.length}</strong>
+          </button>
+          {ORDER_STAGE_OPTIONS.map((stage) => {
+            const count = orderRows.filter((o) => getAdminOrderStatusValue(o.status) === stage.value).length;
+            return (
+              <button
+                key={stage.value}
+                type="button"
+                className={`admin-filter-pill ${stageFilter === stage.value ? "is-active" : ""}`}
+                aria-pressed={stageFilter === stage.value}
+                onClick={() => handleStageFilterChange(stage.value)}
+              >
+                <span>{stage.label}</span>
+                <strong>{count}</strong>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {loading && <p className="admin-status-message">Loading orders...</p>}
       {!loading && error && <p className="admin-status-message text-error">{error}</p>}
       {!loading && !error && filteredOrders.length === 0 && (
-        <p className="admin-status-message">No orders found.</p>
+        <p className="admin-status-message">No orders match the current filter.</p>
       )}
 
       {!loading && !error && filteredOrders.length > 0 && (
         <>
           <div className="admin-order-controls">
+            <span className="admin-order-count-note">
+              Showing {sortedOrders.length} of {orderRows.length} orders
+            </span>
             <label className="admin-sort-control">
               <span>Sort timeline</span>
               <select
@@ -503,18 +555,19 @@ function OrdersPage() {
             </label>
           </div>
 
-          <div className="admin-table-card">
+          <div className="admin-table-card" tabIndex={0} role="region" aria-label="Customer orders table">
             <table>
+              <caption className="visually-hidden">Customer orders and production tracking</caption>
               <thead>
                 <tr>
-                  <th>Order ID</th>
-                  <th>Delivery Address</th>
-                  <th>Items</th>
-                  <th>Total</th>
-                  <th>Date</th>
-                  <th>Timeline</th>
-                  <th>Status</th>
-                  <th>Tracking</th>
+                  <th scope="col">Order ID</th>
+                  <th scope="col">Delivery Address</th>
+                  <th scope="col">Items</th>
+                  <th scope="col">Total</th>
+                  <th scope="col">Date</th>
+                  <th scope="col">Timeline</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Tracking</th>
                 </tr>
               </thead>
               <tbody>
