@@ -1,4 +1,4 @@
-import{a2 as p,aA as S}from"./index-BWLmfGS9.js";import{w as m}from"./request-DaCJem4u.js";const c="puchi-catalog-cache-v1",i="puchi-gallery-cache-v1",A=300*1e3,f="site-assets",g="gallery",v=new Set(["avif","gif","jpeg","jpg","png","webp"]),l=new Map,u=new Map,_=`
+import{a2 as p,aA as S}from"./index-DdrD-5en.js";import{w as m}from"./request-DaCJem4u.js";const c="puchi-catalog-cache-v1",i="puchi-gallery-cache-v1",A=300*1e3,f="site-assets",g="gallery",v=new Set(["avif","gif","jpeg","jpg","png","webp"]),l=new Map,u=new Map,_=`
   id,
   slug,
   name,
