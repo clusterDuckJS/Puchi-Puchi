@@ -30,7 +30,7 @@ function UsersPage() {
           .order("created_at", { ascending: false })),
         withRequestTimeout(supabase
           .from("orders")
-          .select("id, user_id, total_amount, status")
+          .select("id, user_id, total_amount, status, delivery_address")
           .neq("status", "pending")),
       ]);
 
@@ -38,7 +38,11 @@ function UsersPage() {
       if (ordersResult.error) throw ordersResult.error;
 
       const orderStatsByUserId = (ordersResult.data || [])
-        .filter((order) => !isCancelledOrder(order.status))
+        .filter((order) => (
+          !isCancelledOrder(order.status) &&
+          !order.delivery_address?.is_guest_order &&
+          order.user_id
+        ))
         .reduce((map, order) => {
           const current = map[order.user_id] || {
             count: 0,

@@ -32,6 +32,7 @@ import {
   TrendPill,
 } from "./AdminShared";
 import { currency, getProfileName } from "./adminUtils";
+import { getOrderSourceInfo } from "./orderUtils";
 import {
   computeDashboardIntelligence,
   formatCompactCurrency,
@@ -664,6 +665,7 @@ function OverviewPage() {
                   {intelligence.recentOrders.map((order) => {
                     const customer = order.customer_name || getProfileName(profilesById[order.user_id]);
                     const itemCount = (order.order_items || []).reduce((sum, i) => sum + (i.quantity || 1), 0);
+                    const sourceInfo = getOrderSourceInfo(order);
 
                     return (
                       <div className="admin-order-row" key={order.id}>
@@ -671,6 +673,11 @@ function OverviewPage() {
                           <div className="admin-order-row-title">
                             <p>#{formatOrderNumber(order)}</p>
                             <span className="admin-status">{formatOrderStatus(order.status)}</span>
+                            {sourceInfo.value !== "website" && (
+                              <span className={`admin-channel-badge channel-${sourceInfo.value}`}>
+                                {sourceInfo.label}
+                              </span>
+                            )}
                           </div>
                           <span>
                             {customer} · {itemCount} item{itemCount === 1 ? "" : "s"} · {formatShortDate(order.paid_at || order.created_at)}

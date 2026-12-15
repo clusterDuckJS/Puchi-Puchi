@@ -31,6 +31,12 @@ import {
   formatDuration,
   formatPercent,
 } from "../Pages/Admin/analyticsMetrics.js";
+import {
+  formatOrderSummaryForMessage,
+  formatWhatsAppLink,
+  getOrderSourceInfo,
+  normalizeOrderSource,
+} from "../Pages/Admin/orderUtils.js";
 
 test("parseListField handles arrays, comma-separated strings, and empty values", () => {
   assert.deepEqual(parseListField([" Anime ", "", "Chibi"]), ["Anime", "Chibi"]);
@@ -281,4 +287,70 @@ test("dashboard metrics helpers compute deltas, durations, daily revenue series,
   assert.equal(summary.checkoutFunnel.startedCheckout, 1);
   assert.equal(summary.checkoutFunnel.completedOrders, 2);
   assert.equal(summary.topProducts[0].name, "Miso Cat");
+});
+
+test("orderUtils normalizes social channels, formats WhatsApp links, and builds DM summaries", () => {
+  assert.equal(normalizeOrderSource("WA"), "whatsapp");
+  assert.equal(normalizeOrderSource("ig"), "instagram");
+  assert.equal(normalizeOrderSource("website"), "website");
+
+  const igOrder = {
+    id: "12345678-aaaa",
+    order_number: 204,
+    status: "magic_modelling",
+    total_amount: 149900,
+    order_source: "instagram",
+    social_handle: "@chibi_lover",
+    tracking_id: "IND12345",
+    order_items: [
+      {
+        quantity: 2,
+        products: { name: "Miso Cat" },
+        product_variants: { name: "Standard" },
+      },
+    ],
+  };
+
+  assert.deepEqual(getOrderSourceInfo(igOrder), {
+    value: "instagram",
+    label: "Instagram",
+    handle: "@chibi_lover",
+    notes: "",
+    isGuestOrder: false,
+  });
+
+  const fallbackWaOrder = {
+    id: "999",
+    delivery_address: {
+      order_source: "whatsapp",
+      admin_notes: "Paid via GPay",
+      is_guest_order: true,
+    },
+  };
+
+  assert.deepEqual(getOrderSourceInfo(fallbackWaOrder), {
+    value: "whatsapp",
+    label: "WhatsApp",
+    handle: "",
+    notes: "Paid via GPay",
+    isGuestOrder: true,
+  });
+
+  assert.equal(formatWhatsAppLink("9876543210"), "https://wa.me/919876543210");
+  assert.equal(formatWhatsAppLink("+91 98765 43210"), "https://wa.me/919876543210");
+  assert.equal(formatWhatsAppLink("123"), "");
+
+  const summary = formatOrderSummaryForMessage({
+    order: igOrder,
+    customer: { name: "Asha" },
+    currencyFormatter: new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 0,
+    }),
+  });
+  assert.match(summary, /Order #0204 — Asha/);
+  assert.match(summary, /Magic Modelling/);
+  assert.match(summary, /2x Miso Cat \(Standard\)/);
+  assert.match(summary, /Tracking ID: IND12345/);
 });

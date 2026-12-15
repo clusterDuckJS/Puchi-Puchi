@@ -1,12 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  LuCheck,
+  LuCopy,
+  LuGlobe,
+  LuInstagram,
+  LuMessageCircle,
+  LuPackageCheck,
+  LuPhone,
+  LuPlus,
+  LuTruck,
+} from "react-icons/lu";
 import { useSearchParams } from "react-router-dom";
+import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomReferenceLink";
 import { GIFT_BOX_FEE } from "../../utils/cart";
 import {
   formatOrderNumber,
   formatShortDate,
   getCountdownLabel,
   getOrderDueDate,
+  getOrderPlacedAt,
   getOrderTrackingCarrier,
+  getWorkingDaysRemaining,
   isMissingOrderNumberError,
   isMissingOrderTrackingDetailsError,
   normalizeOrderStatus,
@@ -14,24 +28,32 @@ import {
   ORDER_TRACKING_CARRIERS,
 } from "../../utils/orders";
 import { isTimeoutError, withRequestTimeout } from "../../utils/request";
-import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomReferenceLink";
 import { supabase } from "../../utils/supabase";
+import AddOrderModal from "./AddOrderModal";
 import { PageHeader, SearchField } from "./AdminShared";
-import { currency } from "./adminUtils";
+import { currency, isCancelledOrder } from "./adminUtils";
+import {
+  formatOrderSummaryForMessage,
+  formatWhatsAppLink,
+  getOrderSourceInfo,
+  isMissingOrderSourceColumnsError,
+  ORDER_CHANNELS,
+} from "./orderUtils";
 
-const getAdminOrderRowClassName = (status) => {
+const getAdminOrderCardStateClass = (status) => {
   const normalizedStatus = normalizeOrderStatus(status);
 
   if (normalizedStatus === "cancelled" || normalizedStatus === "canceled") {
-    return "admin-order-row-cancelled";
+    return "is-cancelled";
   }
 
   if (
     normalizedStatus === "dispatched" ||
     normalizedStatus === "shipped" ||
-    normalizedStatus === "ready_to_ship"
+    normalizedStatus === "ready_to_ship" ||
+    normalizedStatus === "delivered"
   ) {
-    return "admin-order-row-dispatched";
+    return "is-dispatched";
   }
 
   return "";
@@ -56,6 +78,13 @@ const formatAddressLine = (address) => (
     address?.pincode,
   ].filter(Boolean).join(", ")
 );
+
+const CHANNEL_ICON_MAP = {
+  website: LuGlobe,
+  whatsapp: LuMessageCircle,
+  instagram: LuInstagram,
+  other: LuPackageCheck,
+};
 
 function OrderTrackingForm({ order, isSaving, onSave }) {
   const remoteTrackingId = order.tracking_id || "";
@@ -106,35 +135,38 @@ function OrderTrackingForm({ order, isSaving, onSave }) {
   };
 
   return (
-    <form className="admin-tracking-form" onSubmit={handleSubmit}>
-      <input
-        name="trackingId"
-        type="text"
-        value={currentTrackingId}
-        onChange={(event) => updateField("trackingId", event.target.value)}
-        placeholder="Tracking ID"
-        aria-label={`${order.id} tracking ID`}
-      />
+    <form className="admin-tracking-form admin-order-tracking-compact" onSubmit={handleSubmit}>
+      <div className="admin-tracking-row-2">
+        <input
+          name="trackingId"
+          type="text"
+          value={currentTrackingId}
+          onChange={(event) => updateField("trackingId", event.target.value)}
+          placeholder="Tracking ID"
+          aria-label={`Order ${formatOrderNumber(order)} tracking ID`}
+        />
+        <select
+          name="trackingCarrier"
+          value={currentTrackingCarrier}
+          onChange={(event) => updateField("trackingCarrier", event.target.value)}
+          aria-label={`Order ${formatOrderNumber(order)} tracking carrier`}
+        >
+          {ORDER_TRACKING_CARRIERS.map((carrier) => (
+            <option value={carrier.value} key={carrier.value}>{carrier.label}</option>
+          ))}
+        </select>
+      </div>
       <textarea
         name="trackingNotes"
         value={currentTrackingNotes}
         onChange={(event) => updateField("trackingNotes", event.target.value)}
         placeholder="Delay notes or delivery updates"
-        aria-label={`${order.id} tracking notes`}
+        aria-label={`Order ${formatOrderNumber(order)} tracking notes`}
       />
-      <select
-        name="trackingCarrier"
-        value={currentTrackingCarrier}
-        onChange={(event) => updateField("trackingCarrier", event.target.value)}
-        aria-label={`${order.id} tracking carrier`}
-      >
-        {ORDER_TRACKING_CARRIERS.map((carrier) => (
-          <option value={carrier.value} key={carrier.value}>{carrier.label}</option>
-        ))}
-      </select>
       <div className="admin-tracking-actions">
         <button type="submit" disabled={isSaving}>
-          {isSaving ? "Saving..." : "Save"}
+          <LuTruck aria-hidden="true" />
+          <span>{isSaving ? "Saving..." : "Save tracking"}</span>
         </button>
         {draft.savedNotice && <span className="admin-tracking-saved">Saved</span>}
       </div>
@@ -148,19 +180,22 @@ function OrdersPage() {
   const [profilesById, setProfilesById] = useState({});
   const [query, setQuery] = useState("");
   const stageFilter = searchParams.get("stage") || "all";
+  const channelFilter = searchParams.get("channel") || "all";
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [savingStatusId, setSavingStatusId] = useState("");
   const [savingTrackingId, setSavingTrackingId] = useState("");
-  const [timelineSort, setTimelineSort] = useState("desc");
+  const [sortBy, setSortBy] = useState("timeline_desc");
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [copiedOrderId, setCopiedOrderId] = useState("");
 
-  const handleStageFilterChange = (nextStage) => {
+  const updateParamFilter = (key, value) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      if (nextStage === "all") {
-        next.delete("stage");
+      if (value === "all") {
+        next.delete(key);
       } else {
-        next.set("stage", nextStage);
+        next.set(key, value);
       }
       return next;
     }, { replace: true });
@@ -171,12 +206,17 @@ function OrdersPage() {
     setError("");
 
     try {
-      const createOrdersRequest = ({ includeOrderNumber, includeTrackingDetails }) => supabase
+      const createOrdersRequest = ({
+        includeOrderNumber,
+        includeTrackingDetails,
+        includeOrderSource,
+      }) => supabase
         .from("orders")
         .select(`
           id,
           user_id,
           ${includeOrderNumber ? "order_number," : ""}
+          ${includeOrderSource ? "order_source, social_handle, order_notes," : ""}
           total_amount,
           status,
           paid_at,
@@ -228,12 +268,14 @@ function OrdersPage() {
 
       let includeOrderNumber = true;
       let includeTrackingDetails = true;
+      let includeOrderSource = true;
       let ordersResult = null;
 
-      for (let attempt = 0; attempt < 3; attempt += 1) {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
         ordersResult = await withRequestTimeout(createOrdersRequest({
           includeOrderNumber,
           includeTrackingDetails,
+          includeOrderSource,
         }));
 
         if (!ordersResult.error) break;
@@ -245,6 +287,11 @@ function OrdersPage() {
 
         if (includeTrackingDetails && isMissingOrderTrackingDetailsError(ordersResult.error)) {
           includeTrackingDetails = false;
+          continue;
+        }
+
+        if (includeOrderSource && isMissingOrderSourceColumnsError(ordersResult.error)) {
+          includeOrderSource = false;
           continue;
         }
 
@@ -278,10 +325,10 @@ function OrdersPage() {
           [profile.id]: profile,
         }), {}),
       );
-    } catch (error) {
-      console.error("Admin orders error:", error);
+    } catch (fetchError) {
+      console.error("Admin orders error:", fetchError);
       setError(
-        isTimeoutError(error)
+        isTimeoutError(fetchError)
           ? "Orders are taking too long to load. Please refresh in a moment."
           : "We could not load orders right now.",
       );
@@ -385,8 +432,8 @@ function OrdersPage() {
           }
           : order
       )));
-    } catch (error) {
-      console.error("Order status update error:", error);
+    } catch (updateErr) {
+      console.error("Order status update error:", updateErr);
       setError("We could not update that order stage.");
     } finally {
       setSavingStatusId("");
@@ -415,8 +462,8 @@ function OrdersPage() {
         order.id === orderId ? { ...order, ...payload } : order
       )));
       return true;
-    } catch (error) {
-      console.error("Order tracking update error:", error);
+    } catch (trackErr) {
+      console.error("Order tracking update error:", trackErr);
       setError("We could not update those tracking details.");
       return false;
     } finally {
@@ -425,21 +472,59 @@ function OrdersPage() {
   };
 
   const getCustomer = useCallback((order) => {
-    const profile = profilesById[order.user_id] || {};
+    const sourceInfo = getOrderSourceInfo(order);
+    const profile = sourceInfo.isGuestOrder ? {} : (profilesById[order.user_id] || {});
     const name = [profile.first_name, profile.last_name].filter(Boolean).join(" ");
 
     return {
       name: order.customer_name || name || "Customer name missing",
-      email: order.customer_email || profile.email || "Email missing",
-      phone: order.customer_phone || profile.phone || "Phone missing",
+      email: order.customer_email || profile.email || "",
+      phone: order.customer_phone || profile.phone || order.delivery_address?.phone || "",
     };
   }, [profilesById]);
+
+  const orderSummary = useMemo(() => {
+    let activeCount = 0;
+    let overdueCount = 0;
+    let dispatchedCount = 0;
+    let socialCount = 0;
+
+    for (const order of orderRows) {
+      const status = getAdminOrderStatusValue(order.status);
+      const source = getOrderSourceInfo(order).value;
+
+      if (source === "whatsapp" || source === "instagram") {
+        socialCount += 1;
+      }
+
+      if (status === "dispatched" || status === "delivered") {
+        dispatchedCount += 1;
+      } else if (!isCancelledOrder(status)) {
+        activeCount += 1;
+        if (getWorkingDaysRemaining(order) === 0) {
+          overdueCount += 1;
+        }
+      }
+    }
+
+    return {
+      activeCount,
+      overdueCount,
+      dispatchedCount,
+      socialCount,
+    };
+  }, [orderRows]);
 
   const filteredOrders = useMemo(() => {
     const searchTerm = query.trim().toLowerCase();
 
     return orderRows.filter((order) => {
       if (stageFilter !== "all" && getAdminOrderStatusValue(order.status) !== stageFilter) {
+        return false;
+      }
+
+      const sourceInfo = getOrderSourceInfo(order);
+      if (channelFilter !== "all" && sourceInfo.value !== channelFilter) {
         return false;
       }
 
@@ -462,6 +547,9 @@ function OrdersPage() {
         customer.name,
         customer.email,
         customer.phone,
+        sourceInfo.label,
+        sourceInfo.handle,
+        sourceInfo.notes,
         order.status,
         order.tracking_id,
         order.tracking_notes,
@@ -475,12 +563,21 @@ function OrdersPage() {
         itemsText,
       ].filter(Boolean).join(" ").toLowerCase().includes(searchTerm);
     });
-  }, [getCustomer, orderRows, query, stageFilter]);
+  }, [channelFilter, getCustomer, orderRows, query, stageFilter]);
 
   const sortedOrders = useMemo(() => {
-    const direction = timelineSort === "asc" ? 1 : -1;
-
     return [...filteredOrders].sort((firstOrder, secondOrder) => {
+      if (sortBy === "amount_desc") {
+        return (secondOrder.total_amount || 0) - (firstOrder.total_amount || 0);
+      }
+
+      if (sortBy === "placed_desc") {
+        const firstPlaced = new Date(getOrderPlacedAt(firstOrder) || 0).getTime();
+        const secondPlaced = new Date(getOrderPlacedAt(secondOrder) || 0).getTime();
+        return secondPlaced - firstPlaced;
+      }
+
+      const direction = sortBy === "timeline_asc" ? 1 : -1;
       const firstTime = getOrderDueDate(firstOrder)?.getTime() || 0;
       const secondTime = getOrderDueDate(secondOrder)?.getTime() || 0;
 
@@ -490,194 +587,386 @@ function OrdersPage() {
 
       return (firstTime - secondTime) * direction;
     });
-  }, [filteredOrders, timelineSort]);
+  }, [filteredOrders, sortBy]);
+
+  const filteredRevenuePaise = useMemo(() => (
+    sortedOrders
+      .filter((order) => !isCancelledOrder(order.status))
+      .reduce((sum, order) => sum + (order.total_amount || 0), 0)
+  ), [sortedOrders]);
+
+  const handleCopySummary = async (order, customer) => {
+    const summaryText = formatOrderSummaryForMessage({
+      order,
+      customer,
+      currencyFormatter: currency,
+    });
+
+    try {
+      await navigator.clipboard.writeText(summaryText);
+      setCopiedOrderId(order.id);
+      window.setTimeout(() => {
+        setCopiedOrderId((current) => (current === order.id ? "" : current));
+      }, 1800);
+    } catch {
+      // Clipboard unavailable.
+    }
+  };
 
   return (
     <>
       <PageHeader
-        eyebrow={`${orderRows.length} non-pending order${orderRows.length === 1 ? "" : "s"}`}
+        eyebrow={`${orderRows.length} order${orderRows.length === 1 ? "" : "s"} · ${orderSummary.overdueCount} due today/overdue`}
         title="Orders"
-        description="Manage all customer orders, tracking details, and workshop production stages."
-        action={<SearchField placeholder="Search orders, names, tracking..." value={query} onChange={setQuery} />}
+        description="Manage workshop production, courier tracking, and orders placed on Website, WhatsApp, or Instagram."
+        action={
+          <div className="admin-header-controls">
+            <SearchField
+              placeholder="Search #order, @handle, name..."
+              value={query}
+              onChange={setQuery}
+              label="Search orders"
+            />
+            <button
+              type="button"
+              className="admin-add-product"
+              onClick={() => setIsAddModalOpen(true)}
+            >
+              <LuPlus aria-hidden="true" />
+              <span>Add Order</span>
+            </button>
+          </div>
+        }
       />
 
+      {!loading && !error && (
+        <div className="admin-mini-summary-row">
+          <div className="admin-mini-stat">
+            <span>Active in Studio</span>
+            <strong>{orderSummary.activeCount}</strong>
+          </div>
+          <div className="admin-mini-stat">
+            <span>Filtered Value</span>
+            <strong>{currency.format(filteredRevenuePaise / 100)}</strong>
+          </div>
+          <div className="admin-mini-stat">
+            <span>Dispatched / Delivered</span>
+            <strong>{orderSummary.dispatchedCount}</strong>
+          </div>
+          <div className="admin-mini-stat">
+            <span>WhatsApp &amp; IG Orders</span>
+            <strong>{orderSummary.socialCount}</strong>
+          </div>
+        </div>
+      )}
+
       {!loading && !error && orderRows.length > 0 && (
-        <div className="admin-filter-strip" role="group" aria-label="Filter orders by stage">
-          <button
-            type="button"
-            className={`admin-filter-pill ${stageFilter === "all" ? "is-active" : ""}`}
-            aria-pressed={stageFilter === "all"}
-            onClick={() => handleStageFilterChange("all")}
-          >
-            <span>All</span>
-            <strong>{orderRows.length}</strong>
-          </button>
-          {ORDER_STAGE_OPTIONS.map((stage) => {
-            const count = orderRows.filter((o) => getAdminOrderStatusValue(o.status) === stage.value).length;
-            return (
-              <button
-                key={stage.value}
-                type="button"
-                className={`admin-filter-pill ${stageFilter === stage.value ? "is-active" : ""}`}
-                aria-pressed={stageFilter === stage.value}
-                onClick={() => handleStageFilterChange(stage.value)}
-              >
-                <span>{stage.label}</span>
-                <strong>{count}</strong>
-              </button>
-            );
-          })}
+        <div className="admin-orders-toolbar">
+          <div className="admin-filter-strip" role="group" aria-label="Filter orders by channel">
+            <button
+              type="button"
+              className={`admin-filter-pill ${channelFilter === "all" ? "is-active" : ""}`}
+              aria-pressed={channelFilter === "all"}
+              onClick={() => updateParamFilter("channel", "all")}
+            >
+              <span>All Channels</span>
+              <strong>{orderRows.length}</strong>
+            </button>
+            {ORDER_CHANNELS.map((channel) => {
+              const Icon = CHANNEL_ICON_MAP[channel.value] || LuGlobe;
+              const count = orderRows.filter((o) => getOrderSourceInfo(o).value === channel.value).length;
+              return (
+                <button
+                  key={channel.value}
+                  type="button"
+                  className={`admin-filter-pill ${channelFilter === channel.value ? "is-active" : ""}`}
+                  aria-pressed={channelFilter === channel.value}
+                  onClick={() => updateParamFilter("channel", channel.value)}
+                >
+                  <Icon aria-hidden="true" />
+                  <span>{channel.label}</span>
+                  <strong>{count}</strong>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="admin-filter-strip" role="group" aria-label="Filter orders by stage">
+            <button
+              type="button"
+              className={`admin-filter-pill ${stageFilter === "all" ? "is-active" : ""}`}
+              aria-pressed={stageFilter === "all"}
+              onClick={() => updateParamFilter("stage", "all")}
+            >
+              <span>All Stages</span>
+              <strong>{orderRows.length}</strong>
+            </button>
+            {ORDER_STAGE_OPTIONS.map((stage) => {
+              const count = orderRows.filter((o) => getAdminOrderStatusValue(o.status) === stage.value).length;
+              return (
+                <button
+                  key={stage.value}
+                  type="button"
+                  className={`admin-filter-pill ${stageFilter === stage.value ? "is-active" : ""}`}
+                  aria-pressed={stageFilter === stage.value}
+                  onClick={() => updateParamFilter("stage", stage.value)}
+                >
+                  <span>{stage.label}</span>
+                  <strong>{count}</strong>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
       {loading && <p className="admin-status-message">Loading orders...</p>}
       {!loading && error && <p className="admin-status-message text-error">{error}</p>}
-      {!loading && !error && filteredOrders.length === 0 && (
-        <p className="admin-status-message">No orders match the current filter.</p>
+      {!loading && !error && sortedOrders.length === 0 && (
+        <div className="admin-empty-analytics">
+          <LuPackageCheck aria-hidden="true" />
+          <h2>No orders match the current filters</h2>
+          <p>Try clearing a stage or channel filter, or log a new WhatsApp or Instagram order.</p>
+          <button
+            type="button"
+            className="admin-add-product"
+            onClick={() => setIsAddModalOpen(true)}
+          >
+            <LuPlus aria-hidden="true" />
+            <span>Add WhatsApp / IG Order</span>
+          </button>
+        </div>
       )}
 
-      {!loading && !error && filteredOrders.length > 0 && (
+      {!loading && !error && sortedOrders.length > 0 && (
         <>
           <div className="admin-order-controls">
             <span className="admin-order-count-note">
               Showing {sortedOrders.length} of {orderRows.length} orders
             </span>
             <label className="admin-sort-control">
-              <span>Sort timeline</span>
+              <span>Sort by</span>
               <select
-                value={timelineSort}
-                onChange={(event) => setTimelineSort(event.target.value)}
-                aria-label="Sort orders by production timeline"
+                value={sortBy}
+                onChange={(event) => setSortBy(event.target.value)}
+                aria-label="Sort orders"
               >
-                <option value="desc">Descending</option>
-                <option value="asc">Ascending</option>
+                <option value="timeline_desc">Due date (latest)</option>
+                <option value="timeline_asc">Due date (earliest)</option>
+                <option value="placed_desc">Newest placed</option>
+                <option value="amount_desc">Highest total</option>
               </select>
             </label>
           </div>
 
-          <div className="admin-table-card" tabIndex={0} role="region" aria-label="Customer orders table">
-            <table>
-              <caption className="visually-hidden">Customer orders and production tracking</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Order ID</th>
-                  <th scope="col">Delivery Address</th>
-                  <th scope="col">Items</th>
-                  <th scope="col">Total</th>
-                  <th scope="col">Date</th>
-                  <th scope="col">Timeline</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Tracking</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortedOrders.map((order) => {
-                  const customer = getCustomer(order);
-                  const address = order.delivery_address || {};
-                  const itemCount = (order.order_items || []).reduce(
-                    (count, item) => count + (item.quantity || 0),
-                    0,
-                  );
+          <div className="admin-orders-list">
+            {sortedOrders.map((order) => {
+              const customer = getCustomer(order);
+              const address = order.delivery_address || {};
+              const sourceInfo = getOrderSourceInfo(order);
+              const ChannelIcon = CHANNEL_ICON_MAP[sourceInfo.value] || LuGlobe;
+              const whatsAppHref = formatWhatsAppLink(customer.phone);
+              const isOverdue =
+                !isCancelledOrder(order.status) &&
+                getAdminOrderStatusValue(order.status) !== "dispatched" &&
+                getAdminOrderStatusValue(order.status) !== "delivered" &&
+                getWorkingDaysRemaining(order) === 0;
+              const itemCount = (order.order_items || []).reduce(
+                (count, item) => count + (item.quantity || 0),
+                0,
+              );
 
-                  return (
-                    <tr key={order.id} className={getAdminOrderRowClassName(order.status)}>
-                      <td>#{formatOrderNumber(order)}</td>
-                      <td>
-                        <div className="admin-order-items">
-                          <div className="admin-order-contact">
-                            <strong>{customer.name}</strong>
-                            <span>{customer.email}</span>
+              return (
+                <article
+                  key={order.id}
+                  className={`admin-order-card ${getAdminOrderCardStateClass(order.status)}`}
+                >
+                  <header className="admin-order-card-head">
+                    <div className="admin-order-card-badges">
+                      <span className="admin-order-num-pill">#{formatOrderNumber(order)}</span>
+                      <span className={`admin-channel-badge channel-${sourceInfo.value}`}>
+                        <ChannelIcon aria-hidden="true" />
+                        <span>{sourceInfo.label}</span>
+                        {sourceInfo.handle && <em>· {sourceInfo.handle}</em>}
+                      </span>
+                      {order.crafting_speed === "priority" && (
+                        <span className="admin-tag-chip is-priority">Priority Craft</span>
+                      )}
+                      {order.shipping_method === "priority" && (
+                        <span className="admin-tag-chip is-priority">Priority Ship</span>
+                      )}
+                      {order.has_insurance && (
+                        <span className="admin-tag-chip is-armor">Armor</span>
+                      )}
+                    </div>
+
+                    <div className="admin-order-card-meta">
+                      <span className={`admin-sla-pill ${isOverdue ? "is-overdue" : ""}`}>
+                        {getCountdownLabel(order)}
+                      </span>
+                      <span className="admin-order-date-pill">
+                        {formatShortDate(order.paid_at || order.created_at)}
+                      </span>
+                      <button
+                        type="button"
+                        className="admin-copy-summary-btn"
+                        onClick={() => handleCopySummary(order, customer)}
+                        aria-label={`Copy summary for order ${formatOrderNumber(order)}`}
+                      >
+                        {copiedOrderId === order.id ? <LuCheck aria-hidden="true" /> : <LuCopy aria-hidden="true" />}
+                        <span>{copiedOrderId === order.id ? "Copied" : "Copy DM"}</span>
+                      </button>
+                      <strong className="admin-order-card-total">
+                        {currency.format((order.total_amount || 0) / 100)}
+                      </strong>
+                    </div>
+                  </header>
+
+                  <div className="admin-order-card-body">
+                    {/* Column 1: Customer & Shipping */}
+                    <div className="admin-order-col">
+                      <h3>Customer &amp; Delivery</h3>
+                      <div className="admin-order-contact">
+                        <strong>{customer.name}</strong>
+                        {customer.email && <span>{customer.email}</span>}
+                        {customer.phone && (
+                          <div className="admin-order-phone-links">
+                            <a href={`tel:${customer.phone}`}>
+                              <LuPhone aria-hidden="true" />
+                              <span>{customer.phone}</span>
+                            </a>
+                            {whatsAppHref && (
+                              <a
+                                href={whatsAppHref}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="admin-wa-chat-link"
+                              >
+                                <LuMessageCircle aria-hidden="true" />
+                                <span>Chat</span>
+                              </a>
+                            )}
                           </div>
-                          <strong>{formatAddressLine(address) || "Address not saved"}</strong>
-                          {address.phone && <span>{address.phone}</span>}
-                          <em>
-                            Shipping: {formatChoiceLabel(order.shipping_method)}
-                            {order.shipping_amount ? ` (${currency.format(order.shipping_amount / 100)})` : ""}
-                          </em>
-                          <em>
-                            Armor: {order.has_insurance ? `Added (${currency.format((order.insurance_amount || 0) / 100)})` : "Not added"}
-                          </em>
-                          <em>
-                            Crafting: {formatChoiceLabel(order.crafting_speed)}
-                            {order.crafting_speed_fee ? ` (${currency.format(order.crafting_speed_fee / 100)})` : ""}
-                          </em>
-                          {address.delivery_notes && <span>Note: {address.delivery_notes}</span>}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="admin-order-items">
-                          <strong>{itemCount} item{itemCount === 1 ? "" : "s"}</strong>
-                          {(order.order_items || []).map((item) => {
-                            const product = item.products || {};
-                            const variant = item.product_variants || {};
-                            const customUpload = item.custom_uploads?.[0];
-                            const customTextFee = customUpload
-                              ? customUpload.base_fee - (customUpload.product_box ? GIFT_BOX_FEE : 0)
-                              : 0;
+                        )}
+                      </div>
 
-                            return (
-                              <div className="admin-order-item-detail" key={item.id}>
+                      <p className="admin-order-address-text">
+                        {formatAddressLine(address) || "No shipping address saved"}
+                      </p>
+
+                      {address.delivery_notes && (
+                        <p className="admin-order-note-line">
+                          Delivery note: {address.delivery_notes}
+                        </p>
+                      )}
+
+                      {sourceInfo.notes && (
+                        <p className="admin-order-note-line">
+                          Order note: {sourceInfo.notes}
+                        </p>
+                      )}
+
+                      <div className="admin-order-fee-summary">
+                        <span>
+                          Shipping: {formatChoiceLabel(order.shipping_method)}
+                          {order.shipping_amount ? ` (${currency.format(order.shipping_amount / 100)})` : " (Free)"}
+                        </span>
+                        <span>
+                          Armor: {order.has_insurance ? currency.format((order.insurance_amount || 0) / 100) : "No"}
+                        </span>
+                        <span>
+                          Craft: {formatChoiceLabel(order.crafting_speed)}
+                          {order.crafting_speed_fee ? ` (${currency.format(order.crafting_speed_fee / 100)})` : ""}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Column 2: Items & Personalization */}
+                    <div className="admin-order-col">
+                      <h3>Items ({itemCount})</h3>
+                      <div className="admin-order-items-stack">
+                        {(order.order_items || []).map((item) => {
+                          const product = item.products || {};
+                          const variant = item.product_variants || {};
+                          const customUpload = item.custom_uploads?.[0];
+                          const customTextFee = customUpload
+                            ? customUpload.base_fee - (customUpload.product_box ? GIFT_BOX_FEE : 0)
+                            : 0;
+
+                          return (
+                            <div className="admin-order-item-detail" key={item.id}>
+                              <div className="admin-order-item-top">
                                 <span>
-                                  {item.quantity || 1} x {product.name || "Puchi Puchi item"}
-                                  {variant.name ? ` - ${variant.name}` : ""}
+                                  {item.quantity || 1} &times; {product.name || "Puchi Puchi item"}
+                                  {variant.name ? ` — ${variant.name}` : ""}
                                 </span>
-                                {customUpload?.base_text && (
-                                  <em>
-                                    {customUpload.custom_text_type === "name_plate" ? "Name plate" : "Name"}: {customUpload.base_text}
-                                    {customTextFee ? ` (+${currency.format(customTextFee / 100)})` : ""}
-                                  </em>
-                                )}
-                                {customUpload?.product_box && (
-                                  <em>Product box (+{currency.format(GIFT_BOX_FEE / 100)})</em>
-                                )}
-                                {customUpload?.image_url && (
-                                  <CustomReferenceLink
-                                    value={customUpload.image_url}
-                                    label="View custom pic"
-                                  />
-                                )}
-                                {customUpload?.whatsapp_number && (
-                                  <em>WhatsApp preview: {customUpload.whatsapp_number}</em>
+                                {item.price > 0 && (
+                                  <strong>{currency.format((item.price * (item.quantity || 1)) / 100)}</strong>
                                 )}
                               </div>
-                            );
-                          })}
-                        </div>
-                      </td>
-                      <td>{currency.format((order.total_amount || 0) / 100)}</td>
-                      <td>{formatShortDate(order.paid_at || order.created_at)}</td>
-                      <td>
-                        <span className="admin-order-countdown">
-                          {getCountdownLabel(order)}
-                        </span>
-                      </td>
-                      <td className="admin-order-stage-cell">
+
+                              {customUpload?.base_text && (
+                                <em>
+                                  {customUpload.custom_text_type === "name_plate" ? "Name plate" : "Name"}: {customUpload.base_text}
+                                  {customTextFee > 0 ? ` (+${currency.format(customTextFee / 100)})` : ""}
+                                </em>
+                              )}
+
+                              {customUpload?.product_box && (
+                                <em>Product box (+{currency.format(GIFT_BOX_FEE / 100)})</em>
+                              )}
+
+                              {customUpload?.image_url && (
+                                <CustomReferenceLink
+                                  value={customUpload.image_url}
+                                  label="View custom pic"
+                                />
+                              )}
+
+                              {customUpload?.whatsapp_number && (
+                                <em>WhatsApp preview: {customUpload.whatsapp_number}</em>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Column 3: Stage & Tracking */}
+                    <div className="admin-order-col">
+                      <h3>Workshop Stage &amp; Tracking</h3>
+                      <label className="admin-order-stage-field">
+                        <span>Production stage</span>
                         <select
                           value={getAdminOrderStatusValue(order.status)}
                           onChange={(event) => updateOrderStatus(order.id, event.target.value)}
-                          aria-label={`${order.id} stage`}
                           disabled={savingStatusId === order.id}
                         >
                           {ORDER_STAGE_OPTIONS.map((stage) => (
                             <option value={stage.value} key={stage.value}>{stage.label}</option>
                           ))}
                         </select>
-                      </td>
-                      <td>
-                        <OrderTrackingForm
-                          order={order}
-                          isSaving={savingTrackingId === order.id}
-                          onSave={updateOrderTracking}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </label>
+
+                      <OrderTrackingForm
+                        order={order}
+                        isSaving={savingTrackingId === order.id}
+                        onSave={updateOrderTracking}
+                      />
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </>
       )}
+
+      <AddOrderModal
+        open={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        onCreated={fetchOrders}
+      />
     </>
   );
 }
