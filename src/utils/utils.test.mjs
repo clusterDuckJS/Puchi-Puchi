@@ -14,6 +14,15 @@ import {
 } from "./products.js";
 import { sanitizeRichText, stripRichText } from "./richText.js";
 import { extractCustomUploadPath, sortGalleryItemsNewestFirst } from "./mediaHelpers.js";
+import {
+  buildGaItem,
+  getGoogleTagScriptUrl,
+  isAdminRoutePath,
+  isLocalHostname,
+  isValidGaMeasurementId,
+  shouldTrackAnalytics,
+  toRupees,
+} from "./analytics.js";
 
 test("parseListField handles arrays, comma-separated strings, and empty values", () => {
   assert.deepEqual(parseListField([" Anime ", "", "Chibi"]), ["Anime", "Chibi"]);
@@ -77,5 +86,86 @@ test("sortGalleryItemsNewestFirst puts newly uploaded items first using timestam
   assert.deepEqual(
     sorted.map((item) => item.name),
     ["1796580000000-newest.webp", "1788003279928-middle.webp", "1788003268054-oldest.webp"],
+  );
+});
+
+test("analytics helpers validate Google tag IDs and exclude localhost and /admin routes", () => {
+  assert.equal(isValidGaMeasurementId("G-ABC123XYZ0"), true);
+  assert.equal(isValidGaMeasurementId("GTM-NN6K92C7"), true);
+  assert.equal(isValidGaMeasurementId("GT-ABC123"), true);
+  assert.equal(isValidGaMeasurementId("144595539"), false);
+  assert.equal(isValidGaMeasurementId(""), false);
+
+  assert.equal(
+    getGoogleTagScriptUrl("GTM-NN6K92C7"),
+    "https://www.googletagmanager.com/gtm.js?id=GTM-NN6K92C7",
+  );
+  assert.equal(
+    getGoogleTagScriptUrl("G-ABC123XYZ0"),
+    "https://www.googletagmanager.com/gtag/js?id=G-ABC123XYZ0",
+  );
+
+  assert.equal(isLocalHostname("localhost"), true);
+  assert.equal(isLocalHostname("127.0.0.1"), true);
+  assert.equal(isLocalHostname("::1"), true);
+  assert.equal(isLocalHostname("puchipuchi.in"), false);
+
+  assert.equal(isAdminRoutePath("/admin"), true);
+  assert.equal(isAdminRoutePath("/admin/orders"), true);
+  assert.equal(isAdminRoutePath("/shop"), false);
+
+  assert.equal(
+    shouldTrackAnalytics({
+      measurementId: "GTM-NN6K92C7",
+      hostname: "puchipuchi.in",
+      pathname: "/shop",
+    }),
+    true,
+  );
+  assert.equal(
+    shouldTrackAnalytics({
+      measurementId: "GTM-NN6K92C7",
+      hostname: "localhost",
+      pathname: "/shop",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldTrackAnalytics({
+      measurementId: "GTM-NN6K92C7",
+      hostname: "puchipuchi.in",
+      pathname: "/admin/login",
+    }),
+    false,
+  );
+  assert.equal(
+    shouldTrackAnalytics({
+      measurementId: "144595539",
+      hostname: "puchipuchi.in",
+      pathname: "/shop",
+    }),
+    false,
+  );
+});
+
+test("buildGaItem converts paise prices to INR rupees and maps product metadata", () => {
+  assert.equal(toRupees(49900), 499);
+  assert.deepEqual(
+    buildGaItem({
+      product: { id: "p1", slug: "miso-cat", name: "Miso Cat", categories: "Anime, Chibi" },
+      variant: { id: "v1", name: "Standard", price: 59900, discount_price: 49900 },
+      quantity: 2,
+      index: 0,
+    }),
+    {
+      item_id: "miso-cat",
+      item_name: "Miso Cat",
+      item_variant: "Standard",
+      item_category: "Anime",
+      item_category2: "Chibi",
+      price: 499,
+      quantity: 2,
+      index: 0,
+    },
   );
 });

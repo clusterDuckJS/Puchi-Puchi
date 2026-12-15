@@ -3,6 +3,7 @@ import Header from './Components/Header/Header'
 import { Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import Footer from './Components/Footer/Footer';
 import { STORE_PAUSED } from './utils/siteStatus';
+import { trackPageView } from './utils/analytics';
 import { supabase } from './utils/supabase';
 
 const Home = lazy(() => import('./Pages/Home/Home'));
@@ -32,6 +33,21 @@ function ScrollToTop() {
       window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     }
   }, [pathname, navigationType]);
+
+  return null;
+}
+
+function AnalyticsTracker() {
+  const { pathname, search } = useLocation();
+  const lastTrackedPathRef = useRef("");
+
+  useEffect(() => {
+    const pagePath = `${pathname}${search}`;
+    if (lastTrackedPathRef.current === pagePath) return;
+
+    lastTrackedPathRef.current = pagePath;
+    trackPageView({ path: pagePath });
+  }, [pathname, search]);
 
   return null;
 }
@@ -207,6 +223,7 @@ function App() {
   return (
     <>
       <ScrollToTop />
+      <AnalyticsTracker />
 
       {showSiteChrome && (
         <Header

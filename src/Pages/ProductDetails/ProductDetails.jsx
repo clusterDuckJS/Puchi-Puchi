@@ -11,6 +11,7 @@ import { isTimeoutError, withRequestTimeout } from '../../utils/request'
 import { sanitizeRichText } from '../../utils/richText'
 import { deleteReviewImage, uploadReviewImage } from '../../utils/reviews'
 import { isProductWishlisted, toggleWishlistProduct } from '../../utils/wishlist'
+import { trackAddToCart, trackAddToWishlist, trackViewItem } from '../../utils/analytics'
 
 const AuthForm = lazy(() => import('../../Components/Auth/AuthForm'))
 const AuthModal = lazy(() => import('../../Components/Auth/AuthModal'))
@@ -316,6 +317,7 @@ function ProductDetails() {
   const [isWishlisted, setIsWishlisted] = useState(false)
   const [isTogglingWishlist, setIsTogglingWishlist] = useState(false)
   const [openAuth, setOpenAuth] = useState(false)
+  const trackedViewProductIdRef = useRef(null)
 
   useEffect(() => {
     let isCurrent = true
@@ -395,6 +397,16 @@ function ProductDetails() {
     setCustomNameOption(savedDraft?.customNameOption || "none")
     setCustomBaseText(savedDraft?.customBaseText || "")
     setIncludeProductBox(Boolean(savedDraft?.includeProductBox))
+
+    if (product?.id && trackedViewProductIdRef.current !== product.id) {
+      trackedViewProductIdRef.current = product.id
+      const trackedVariant = variants.find((item) => item.id === (draftVariantValid ? savedDraft.selectedVariantId : lowestPricedVariant?.id)) || lowestPricedVariant
+      trackViewItem({
+        product,
+        variant: trackedVariant,
+        pricePaise: trackedVariant?.discount_price || trackedVariant?.price || 0,
+      })
+    }
   }, [product])
 
   useEffect(() => {
@@ -537,6 +549,13 @@ function ProductDetails() {
       const nextState = await toggleWishlistProduct({ userId, productId: product.id })
       setIsWishlisted(nextState)
       setCartMessage(nextState ? "Saved to your wishlist." : "Removed from your wishlist.")
+      if (nextState) {
+        trackAddToWishlist({
+          product,
+          variant,
+          pricePaise: displayPrice,
+        })
+      }
     } catch (error) {
       console.error("Wishlist toggle error:", error)
       setCartError(error.message || "We could not update your wishlist right now.")
@@ -620,6 +639,12 @@ function ProductDetails() {
       })
 
       clearProductDraft(product.id)
+      trackAddToCart({
+        product,
+        variant,
+        pricePaise: displayPrice,
+        quantity,
+      })
       setCartMessage("Added to cart.")
       setCustomImageFile(null)
       setCustomImagePreview("")

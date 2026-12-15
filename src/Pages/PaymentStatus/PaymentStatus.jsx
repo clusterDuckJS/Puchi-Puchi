@@ -5,6 +5,7 @@ import { notifyCartUpdated } from "../../utils/cart"
 import { isTimeoutError, withRequestTimeout } from "../../utils/request"
 import { STORE_PAUSED } from "../../utils/siteStatus"
 import { supabase } from "../../utils/supabase"
+import { trackPurchase } from "../../utils/analytics"
 import "./payment-status.css"
 
 const MAX_AUTO_POLLS = 3
@@ -63,6 +64,11 @@ function PaymentStatus() {
       setResult(data)
 
       if (data?.order_status === "PAID") {
+        trackPurchase({
+          transactionId: data.order_id || orderId,
+          supabaseOrderId: data.supabase_order_id,
+          amountRupees: data.order_amount,
+        })
         notifyCartUpdated()
         return
       }

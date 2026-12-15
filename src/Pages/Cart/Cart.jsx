@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { NavLink, useNavigate } from "react-router-dom"
 import {
   LuArrowLeft,
@@ -26,6 +26,12 @@ import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomRefe
 import { PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products"
 import { isTimeoutError, withRequestTimeout } from "../../utils/request"
 import { supabase } from "../../utils/supabase"
+import {
+  saveCheckoutAnalyticsSnapshot,
+  trackBeginCheckout,
+  trackRemoveFromCart,
+  trackViewCart,
+} from "../../utils/analytics"
 import "./cart.css"
 
 const CHECKOUT_PREFS_KEY = "puchi-checkout-prefs"
@@ -65,6 +71,7 @@ function Cart() {
   const [selectedAddressId, setSelectedAddressId] = useState("")
   const [addressesLoading, setAddressesLoading] = useState(false)
   const [addressesError, setAddressesError] = useState("")
+  const hasTrackedCartViewRef = useRef(false)
 
   const loadCart = useCallback(async () => {
     setLoading(true)
@@ -83,6 +90,10 @@ function Cart() {
       const cart = await withRequestTimeout(fetchCart(currentUserId))
       setOrder(cart.order)
       setItems(cart.items)
+      if (!hasTrackedCartViewRef.current && cart.items.length > 0) {
+        hasTrackedCartViewRef.current = true
+        trackViewCart({ items: cart.items, subtotalPaise: cart.subtotal })
+      }
     } catch (error) {
       console.error("Cart load error:", error)
       setErrorMessage(
@@ -185,6 +196,9 @@ function Cart() {
         orderId: order.id,
         quantity: nextQuantity,
       })
+      if (nextQuantity <= 0) {
+        trackRemoveFromCart({ item })
+      }
       await loadCart()
     } catch (error) {
       console.error("Cart quantity error:", error)
@@ -209,6 +223,7 @@ function Cart() {
         itemId: item.id,
         orderId: order.id,
       })
+      trackRemoveFromCart({ item })
       await loadCart()
     } catch (error) {
       console.error("Cart remove error:", error)
@@ -251,6 +266,17 @@ function Cart() {
       if (!data?.payment_session_id) {
         throw new Error("Cashfree did not return a payment session.")
       }
+
+      trackBeginCheckout({
+        items,
+        totalPaise: total,
+        shippingTier: shippingMethod,
+      })
+      saveCheckoutAnalyticsSnapshot({
+        orderId: order.id,
+        items,
+        shippingPaise: shipping,
+      })
 
       await openCashfreeCheckout(data.payment_session_id)
     } catch (error) {

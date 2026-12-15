@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import ProductCard from '../../Components/ProductCard/ProductCard'
 import { fetchActiveProducts } from '../../utils/catalogCache'
 import { getLowestVariantPrice, parseListField } from '../../utils/products'
 import { isTimeoutError } from '../../utils/request'
 import { stripRichText } from '../../utils/richText'
+import { buildGaItem, trackSearch, trackViewItemList } from '../../utils/analytics'
 import './shop.css'
 
 const PAGE_SIZE = 12
@@ -38,6 +39,8 @@ function Shop() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
+  const trackedListKeyRef = useRef('')
+  const trackedSearchRef = useRef('')
 
   useEffect(() => {
     let isCurrent = true
@@ -146,6 +149,29 @@ function Shop() {
 
   const visibleProducts = filteredProducts.slice(0, visibleCount)
   const hasMoreProducts = visibleProducts.length < filteredProducts.length
+
+  useEffect(() => {
+    if (loading || errorMessage) return
+
+    if (searchTerm && trackedSearchRef.current !== searchTerm) {
+      trackedSearchRef.current = searchTerm
+      trackSearch({ searchTerm })
+    }
+
+    const listKey = `${selectedCategory}:${sortOrder}:${inStockOnly ? '1' : '0'}:${searchTerm}`
+    if (filteredProducts.length > 0 && trackedListKeyRef.current !== listKey) {
+      trackedListKeyRef.current = listKey
+      trackViewItemList({
+        listName: selectedCategory === 'all' ? 'Shop - All' : `Shop - ${formatCategory(selectedCategory)}`,
+        items: filteredProducts.slice(0, PAGE_SIZE).map((product, index) => buildGaItem({
+          product,
+          pricePaise: getLowestVariantPrice(product.product_variants),
+          quantity: 1,
+          index,
+        })),
+      })
+    }
+  }, [loading, errorMessage, filteredProducts, selectedCategory, sortOrder, inStockOnly, searchTerm])
 
   return (
     <main className="shop-page">
