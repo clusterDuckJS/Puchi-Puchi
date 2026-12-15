@@ -2312,3 +2312,417 @@ dialog.admin-order-dialog::backdrop {
   }
 }
 
+/* ==================== REDESIGNED REVIEWS STUDIO ==================== */
+.admin-mini-stat small {
+  display: block;
+  margin-top: 0.2rem;
+  color: rgb(83 45 51 / 56%);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.admin-stat-btn {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-radius: 18px;
+  background: #fffdf9;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.admin-stat-btn:hover,
+.admin-stat-btn.is-selected {
+  border-color: var(--color-primary);
+  box-shadow: 0 8px 20px rgb(221 95 137 / 14%);
+}
+
+.admin-reviews-summary-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 1.15rem;
+  margin-top: 1.25rem;
+  align-items: stretch;
+}
+
+.admin-reviews-kpis {
+  margin-top: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.admin-rating-dist-panel {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.admin-review-top-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-content: flex-end;
+}
+
+.admin-chip-btn {
+  min-height: 28px;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+}
+
+.admin-chip-btn:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.admin-rating-bars {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.admin-rating-bar-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  min-height: 30px;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+}
+
+.admin-rating-bar-row:hover {
+  background: #fff8fb;
+}
+
+.admin-rating-bar-row.is-active {
+  border-color: var(--color-primary);
+  background: #fff3f7;
+}
+
+.admin-rating-star-label {
+  color: #352026;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.admin-rating-count {
+  text-align: right;
+  color: rgb(83 45 51 / 72%);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.admin-reviews-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.05rem;
+  margin-top: 1rem;
+}
+
+.admin-review-card-v2 {
+  display: grid;
+  align-content: start;
+  gap: 0.85rem;
+  padding: 1.15rem 1.2rem;
+  border: 1px solid rgb(221 95 137 / 14%);
+  border-left: 4px solid #16a34a;
+  border-radius: 20px;
+  background: #fffdf9;
+  box-shadow: 0 8px 22px rgb(83 45 51 / 4%);
+}
+
+.admin-review-card-v2.is-pending {
+  border-left-color: var(--color-primary);
+  background: linear-gradient(180deg, #fff5f8 0%, #fffdf9 90px);
+}
+
+.admin-review-card-v2-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.admin-review-author {
+  display: flex;
+  align-items: center;
+  gap: 0.72rem;
+  min-width: 0;
+}
+
+.admin-avatar-circle {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #fce7ef, #f8d0df);
+  color: #8c274a;
+  font-size: 0.92rem;
+  font-weight: 900;
+}
+
+.admin-avatar-circle.is-large {
+  width: 52px;
+  height: 52px;
+  font-size: 1.2rem;
+}
+
+.admin-review-author-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.admin-review-author-row strong {
+  color: #352026;
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.admin-review-author > div > span {
+  display: block;
+  margin-top: 0.12rem;
+  color: rgb(83 45 51 / 60%);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.admin-status.is-live-badge {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.admin-review-stars-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.26rem 0.65rem;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #b45309;
+  font-size: 0.8rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.admin-review-product-pill {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.38rem;
+  width: fit-content;
+  padding: 0.28rem 0.75rem;
+  border-radius: 999px;
+  background: #fff8fb;
+  border: 1px solid rgb(221 95 137 / 14%);
+  font-size: 0.78rem;
+}
+
+.admin-review-product-pill span {
+  color: rgb(83 45 51 / 60%);
+  font-weight: 700;
+}
+
+.admin-review-product-pill strong {
+  color: #352026;
+  font-weight: 800;
+}
+
+.admin-review-quote {
+  color: #352026;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  max-width: none;
+}
+
+.admin-review-photo-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.35rem;
+  color: var(--color-primary);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.admin-review-card-v2-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid rgb(83 45 51 / 8%);
+}
+
+.admin-review-card-v2-foot button,
+.admin-review-card-v2 .admin-review-reply-actions button {
+  min-height: 36px;
+  padding: 0.38rem 0.85rem;
+  border: 1px solid rgb(221 95 137 / 22%);
+  border-radius: 12px;
+  background: #fffdf9;
+  color: #352026;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.admin-review-approve-btn {
+  border-color: #16a34a !important;
+  background: #dcfce7 !important;
+  color: #166534 !important;
+}
+
+.admin-review-card-v2-foot .admin-review-delete {
+  color: var(--color-error);
+}
+
+.admin-review-dialog {
+  width: min(640px, calc(100vw - 2rem));
+}
+
+/* ==================== REDESIGNED CUSTOMERS CRM ==================== */
+.admin-sortable-table th:has(> button) {
+  padding: 0;
+}
+
+.admin-sortable-table th > button {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  padding: 0.75rem 1rem;
+  border-radius: 0;
+  background: transparent;
+  color: rgb(83 45 51 / 72%);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-sortable-table th[aria-sort] > button {
+  color: var(--color-primary);
+}
+
+.admin-sortable-table th > button:hover {
+  background: rgb(221 95 137 / 7%);
+}
+
+.admin-customer-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 11rem;
+}
+
+.admin-customer-name-cell strong {
+  display: block;
+  color: #352026;
+  font-weight: 800;
+}
+
+.admin-customer-name-cell small,
+.admin-customer-contact-cell small,
+.admin-customer-orders-cell small {
+  display: block;
+  color: rgb(83 45 51 / 58%);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.admin-customer-contact-cell {
+  display: grid;
+  gap: 0.18rem;
+  min-width: 12rem;
+}
+
+.admin-customer-orders-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.admin-customer-dialog {
+  width: min(820px, calc(100vw - 2rem));
+}
+
+.admin-customer-dialog-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.95rem;
+}
+
+.admin-customer-dialog-stats {
+  margin-top: 0;
+}
+
+.admin-customer-dialog-grid {
+  margin-top: 0;
+}
+
+.admin-customer-contact-stack {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 0.65rem;
+}
+
+.admin-customer-contact-row,
+.admin-customer-address-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  color: #352026;
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.admin-customer-contact-row:hover {
+  color: var(--color-primary);
+}
+
+.admin-customer-contact-row svg,
+.admin-customer-address-row svg {
+  flex: 0 0 auto;
+  margin-top: 0.18rem;
+  color: var(--color-primary);
+}
+
+.admin-customer-fav-cats {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid rgb(83 45 51 / 8%);
+}
+
+.admin-customer-fav-cats > span {
+  color: rgb(83 45 51 / 62%);
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.admin-customer-fav-cats > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+@media screen and (max-width: 1080px) {
+  .admin-reviews-summary-grid,
+  .admin-reviews-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  .admin-reviews-kpis {
+    grid-template-columns: 1fr;
+  }
+}
+
+

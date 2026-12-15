@@ -37,6 +37,10 @@ import {
   getOrderSourceInfo,
   normalizeOrderSource,
 } from "../Pages/Admin/orderUtils.js";
+import {
+  buildUnifiedCustomers,
+  computeReviewAnalytics,
+} from "../Pages/Admin/crmMetrics.js";
 
 test("parseListField handles arrays, comma-separated strings, and empty values", () => {
   assert.deepEqual(parseListField([" Anime ", "", "Chibi"]), ["Anime", "Chibi"]);
@@ -353,4 +357,58 @@ test("orderUtils normalizes social channels, formats WhatsApp links, and builds 
   assert.match(summary, /Magic Modelling/);
   assert.match(summary, /2x Miso Cat \(Standard\)/);
   assert.match(summary, /Tracking ID: IND12345/);
+});
+
+test("crmMetrics computes review analytics and merges registered + social guest customers", () => {
+  const reviewStats = computeReviewAnalytics([
+    { id: "r1", rating: 5, is_approved: true, review_image_url: "a.webp", admin_reply_text: "Thank you!", product_name: "Miso Cat" },
+    { id: "r2", rating: 4, is_approved: true, product_name: "Miso Cat" },
+    { id: "r3", rating: 5, is_approved: false, product_name: "Pixel Hero" },
+  ]);
+
+  assert.equal(reviewStats.total, 3);
+  assert.equal(reviewStats.approvedCount, 2);
+  assert.equal(reviewStats.pendingCount, 1);
+  assert.equal(reviewStats.withPhotosCount, 1);
+  assert.equal(reviewStats.repliedCount, 1);
+  assert.equal(reviewStats.avgRating, 4.5);
+  assert.equal(reviewStats.topProducts[0].name, "Miso Cat");
+
+  const unified = buildUnifiedCustomers({
+    profiles: [
+      { id: "u1", first_name: "Asha", last_name: "Rao", email: "asha@example.com", created_at: "2026-12-01T00:00:00Z" },
+    ],
+    orders: [
+      {
+        id: "o1",
+        user_id: "u1",
+        status: "paid",
+        total_amount: 100000,
+        paid_at: "2026-12-10T00:00:00Z",
+        delivery_address: { city: "Bengaluru", state: "Karnataka" },
+        order_items: [{ quantity: 1, products: { name: "Miso Cat", categories: ["Pets"] } }],
+      },
+      {
+        id: "o2",
+        user_id: "admin-1",
+        status: "paid",
+        total_amount: 75000,
+        paid_at: "2026-12-12T00:00:00Z",
+        customer_name: "Rohan IG",
+        customer_phone: "9876543210",
+        delivery_address: { order_source: "instagram", social_handle: "@rohan_art", is_guest_order: true, city: "Pune" },
+        order_items: [{ quantity: 1, products: { name: "Pixel Hero", categories: ["Gaming"] } }],
+      },
+    ],
+  });
+
+  assert.equal(unified.length, 2);
+  const reg = unified.find((c) => !c.isGuest);
+  const guest = unified.find((c) => c.isGuest);
+  assert.equal(reg?.orderCount, 1);
+  assert.equal(reg?.totalSpent, 100000);
+  assert.equal(reg?.city, "Bengaluru");
+  assert.equal(guest?.displayId, "IG Guest");
+  assert.equal(guest?.socialHandle, "@rohan_art");
+  assert.equal(guest?.totalSpent, 75000);
 });
