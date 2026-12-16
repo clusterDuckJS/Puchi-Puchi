@@ -323,12 +323,12 @@ function AnalyticsPage() {
             <LuActivity aria-hidden="true" />
             <div>
               <strong>
-                {gaReport?.error
+                {gaReport?.error && !gaReport?.unreachable
                   ? "GA4 Data API returned an error"
                   : `Storefront tag ${gaStatus.measurementId || "(missing)"} is active — connect GA4 Data API for live traffic reports`}
               </strong>
               <p>
-                {gaReport?.error
+                {gaReport?.error && !gaReport?.unreachable
                   ? gaReport.error
                   : "Browser apps cannot read GA4 reports with only a GTM/Measurement ID. Deploy the included ga-analytics Edge Function with your GA4 Property ID and Service Account JSON to unlock live traffic, channels, and device charts."}
               </p>
