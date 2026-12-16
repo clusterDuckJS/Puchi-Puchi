@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
 import {
   LuActivity,
   LuExternalLink,
@@ -15,6 +15,7 @@ import {
   LuX,
 } from "react-icons/lu";
 import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import { STORE_PAUSED } from "../../utils/siteStatus";
 import { supabase } from "../../utils/supabase";
 import { getGaInstrumentationStatus } from "./gaClient";
@@ -27,7 +28,7 @@ import UsersPage from "./UsersPage";
 import "./admin.css";
 import "./admin-dashboard.css";
 
-const AnalyticsPage = lazy(() => import("./AnalyticsPage"));
+const AnalyticsPage = lazyWithRetry(() => import("./AnalyticsPage"));
 
 const adminNavGroups = [
   {

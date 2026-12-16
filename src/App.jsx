@@ -1,24 +1,57 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Component, Suspense, useEffect, useRef, useState } from 'react';
 import Header from './Components/Header/Header'
 import { Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import Footer from './Components/Footer/Footer';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 import { STORE_PAUSED } from './utils/siteStatus';
 import { trackPageView } from './utils/analytics';
 import { supabase } from './utils/supabase';
 
-const Home = lazy(() => import('./Pages/Home/Home'));
-const Paused = lazy(() => import('./Pages/Paused/Paused'));
-const Shop = lazy(() => import('./Pages/Shop/Shop'));
-const About = lazy(() => import('./Pages/About/About'));
-const Faq = lazy(() => import('./Pages/Faq/Faq'));
-const Gallery = lazy(() => import('./Pages/Gallery/Gallery'));
-const ProductDetails = lazy(() => import('./Pages/ProductDetails/ProductDetails'));
-const AuthForm = lazy(() => import('./Components/Auth/AuthForm'));
-const Profile = lazy(() => import('./Pages/Profile/Profile'));
-const AdminLogin = lazy(() => import('./Pages/Admin/AdminLogin'));
-const Admin = lazy(() => import('./Pages/Admin/Admin'));
-const Cart = lazy(() => import('./Pages/Cart/Cart'));
-const PaymentStatus = lazy(() => import('./Pages/PaymentStatus/PaymentStatus'));
+class RouteErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error) {
+    console.error('Route render error:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <main className="route-loading">
+          <div style={{ display: 'grid', gap: '0.85rem', justifyItems: 'center', textAlign: 'center' }}>
+            <p>A newer version of Puchi Puchi was deployed or this page hit an unexpected error.</p>
+            <button type="button" className="primary sm" onClick={() => window.location.reload()}>
+              Reload page
+            </button>
+          </div>
+        </main>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
+const Home = lazyWithRetry(() => import('./Pages/Home/Home'));
+const Paused = lazyWithRetry(() => import('./Pages/Paused/Paused'));
+const Shop = lazyWithRetry(() => import('./Pages/Shop/Shop'));
+const About = lazyWithRetry(() => import('./Pages/About/About'));
+const Faq = lazyWithRetry(() => import('./Pages/Faq/Faq'));
+const Gallery = lazyWithRetry(() => import('./Pages/Gallery/Gallery'));
+const ProductDetails = lazyWithRetry(() => import('./Pages/ProductDetails/ProductDetails'));
+const AuthForm = lazyWithRetry(() => import('./Components/Auth/AuthForm'));
+const Profile = lazyWithRetry(() => import('./Pages/Profile/Profile'));
+const AdminLogin = lazyWithRetry(() => import('./Pages/Admin/AdminLogin'));
+const Admin = lazyWithRetry(() => import('./Pages/Admin/Admin'));
+const Cart = lazyWithRetry(() => import('./Pages/Cart/Cart'));
+const PaymentStatus = lazyWithRetry(() => import('./Pages/PaymentStatus/PaymentStatus'));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -233,7 +266,8 @@ function App() {
         />
       )}
 
-      <Suspense fallback={<PageLoading />}>
+      <RouteErrorBoundary>
+        <Suspense fallback={<PageLoading />}>
         <Routes>
           {STORE_PAUSED ? (
             <>
@@ -311,7 +345,8 @@ function App() {
           />
           {STORE_PAUSED && <Route path="*" element={<Paused />} />}
         </Routes>
-      </Suspense>
+        </Suspense>
+      </RouteErrorBoundary>
 
       {showSiteChrome && <Footer />}
     </>
