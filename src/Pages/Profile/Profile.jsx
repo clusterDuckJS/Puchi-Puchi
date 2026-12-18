@@ -18,8 +18,8 @@ import {
   LuWandSparkles,
 } from "react-icons/lu";
 import { NavLink, useNavigate, useSearchParams } from "react-router-dom";
-import { formatCartPrice, GIFT_BOX_FEE, parseCartListField } from "../../utils/cart";
-import { getLowestVariantPrice, PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products";
+import { formatCartPrice, parseCartListField } from "../../utils/cart";
+import { getLowestVariantPrice, getSelectedAddOnList, PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products";
 import {
   formatOrderStatus,
   formatOrderNumber,
@@ -202,13 +202,13 @@ function OrdersTab({ orders, loading, error }) {
                         />
                       )}
                       {customUpload?.whatsapp_number && <small>WhatsApp preview: {customUpload.whatsapp_number}</small>}
-                          {customUpload?.base_text && (
-                            <small>
-                              {customUpload.custom_text_type === "name_plate" ? "Name plate" : "Name"}: {customUpload.base_text}
-                              {customUpload.base_fee - (customUpload.product_box ? GIFT_BOX_FEE : 0) ? ` (+${formatCartPrice(customUpload.base_fee - (customUpload.product_box ? GIFT_BOX_FEE : 0))})` : ""}
-                            </small>
-                          )}
-                          {customUpload?.product_box && <small>Product box (+{formatCartPrice(GIFT_BOX_FEE)})</small>}
+                      {getSelectedAddOnList(customUpload).map((addon, idx) => (
+                        <small key={`${addon.id || addon.label}-${idx}`}>
+                          {addon.label}
+                          {addon.text ? `: ${addon.text}` : ""}
+                          {addon.price > 0 ? ` (+${formatCartPrice(addon.price)})` : " (Free)"}
+                        </small>
+                      ))}
                       {(customUploadStatus || customUploadNotes) && (
                         <div className="profile-custom-update">
                           {customUploadStatus && <strong>Custom request: {customUploadStatus}</strong>}
@@ -529,6 +529,7 @@ function Profile({ user, profile, onProfileUpdated }) {
               base_fee,
               custom_text_type,
               product_box,
+              selected_add_ons,
               status,
               notes
             )

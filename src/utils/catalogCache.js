@@ -30,6 +30,7 @@ const PRODUCT_SELECT = `
   allow_custom_name,
   allow_name_plate,
   allow_product_box,
+  add_ons,
   created_at,
   product_variants (
     id,

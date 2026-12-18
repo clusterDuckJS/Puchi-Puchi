@@ -81,3 +81,136 @@ export const isProductAvailable = (product, customAvailability = null) => {
 
   return activeVariants.some((variant) => Number(variant.stock || 0) > 0);
 };
+
+export const STANDARD_ADD_ON_PRESETS = [
+  {
+    id: "name_plate",
+    label: "Add name plate",
+    price: 10000,
+    requires_text: true,
+    text_label: "Name plate text",
+    text_placeholder: "Name or short message",
+  },
+  {
+    id: "custom_name",
+    label: "Add name on base",
+    price: 0,
+    requires_text: true,
+    text_label: "Name on base",
+    text_placeholder: "Name or short message",
+  },
+  {
+    id: "product_box",
+    label: "Add gift / product box",
+    price: 15000,
+    requires_text: false,
+    text_label: "",
+    text_placeholder: "",
+  },
+];
+
+export const normalizeAddOnId = (value = "", fallbackIndex = 0) => {
+  const slug = String(value)
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return slug || `addon_${fallbackIndex + 1}`;
+};
+
+export const normalizeAddOnOption = (addon = {}, index = 0) => {
+  const label = String(addon?.label || "").trim().slice(0, 80);
+  const priceNumber = Number(addon?.price ?? 0);
+  const price = Number.isFinite(priceNumber) && priceNumber >= 0 ? Math.round(priceNumber) : 0;
+  const requiresText = Boolean(addon?.requires_text);
+  const textLabel = String(addon?.text_label || "").trim().slice(0, 60);
+  const textPlaceholder = String(addon?.text_placeholder || "").trim().slice(0, 80);
+  const id = String(addon?.id || "").trim() || normalizeAddOnId(label, index);
+
+  return {
+    id,
+    label,
+    price,
+    requires_text: requiresText,
+    text_label: textLabel || (requiresText ? "Personalization text" : ""),
+    text_placeholder: textPlaceholder || (requiresText ? "Name or short message" : ""),
+  };
+};
+
+export const getProductAddOns = (product) => {
+  if (!product) return [];
+
+  if (Array.isArray(product.add_ons)) {
+    const seenIds = new Set();
+    return product.add_ons
+      .map((addon, index) => normalizeAddOnOption(addon, index))
+      .filter((addon) => {
+        if (!addon.label || seenIds.has(addon.id)) return false;
+        seenIds.add(addon.id);
+        return true;
+      });
+  }
+
+  const legacy = [];
+  if (product.allow_name_plate === true) legacy.push({ ...STANDARD_ADD_ON_PRESETS[0] });
+  if (product.allow_custom_name === true) legacy.push({ ...STANDARD_ADD_ON_PRESETS[1] });
+  if (product.allow_product_box === true) legacy.push({ ...STANDARD_ADD_ON_PRESETS[2] });
+  return legacy;
+};
+
+export const buildLegacyAddOnFlags = (addOns = []) => {
+  const normalized = (addOns || []).map((addon, index) => normalizeAddOnOption(addon, index));
+
+  return {
+    allow_name_plate: normalized.some(
+      (addon) => addon.id === "name_plate" || (addon.requires_text && addon.price > 0),
+    ),
+    allow_custom_name: normalized.some(
+      (addon) => addon.id === "custom_name" || (addon.requires_text && addon.price === 0),
+    ),
+    allow_product_box: normalized.some(
+      (addon) => addon.id === "product_box" || (!addon.requires_text && addon.label.toLowerCase().includes("box")),
+    ),
+  };
+};
+
+export const getSelectedAddOnList = (customUpload) => {
+  if (!customUpload) return [];
+
+  if (Array.isArray(customUpload.selected_add_ons) && customUpload.selected_add_ons.length > 0) {
+    return customUpload.selected_add_ons
+      .filter((item) => item && (item.label || item.id))
+      .map((item) => ({
+        id: String(item.id || ""),
+        label: String(item.label || item.id || "Add-on"),
+        price: Math.max(0, Math.round(Number(item.price) || 0)),
+        text: item.text ? String(item.text).trim() : "",
+      }));
+  }
+
+  const list = [];
+  const legacyTextFee = Math.max(
+    0,
+    (Number(customUpload.base_fee) || 0) - (customUpload.product_box ? 15000 : 0),
+  );
+
+  if (customUpload.base_text) {
+    list.push({
+      id: customUpload.custom_text_type === "name_plate" ? "name_plate" : "custom_name",
+      label: customUpload.custom_text_type === "name_plate" ? "Name plate" : "Name",
+      price: legacyTextFee,
+      text: String(customUpload.base_text).trim(),
+    });
+  }
+
+  if (customUpload.product_box) {
+    list.push({
+      id: "product_box",
+      label: "Product box",
+      price: 15000,
+      text: "",
+    });
+  }
+
+  return list;
+};

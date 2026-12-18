@@ -13,7 +13,6 @@ import {
   formatCartPrice,
   FREE_STANDARD_SHIPPING_THRESHOLD,
   getCurrentUserId,
-  GIFT_BOX_FEE,
   INSURANCE_AMOUNT,
   parseCartListField,
   PRIORITY_CRAFTING_MULTIPLIER,
@@ -23,12 +22,11 @@ import {
 } from "../../utils/cart"
 import { getFunctionErrorMessage, openCashfreeCheckout } from "../../utils/cashfree"
 import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomReferenceLink"
-import { PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products"
+import { getSelectedAddOnList, PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products"
 import { isTimeoutError, withRequestTimeout } from "../../utils/request"
 import {
-  DEFAULT_CUSTOM_DISPATCH_DAYS,
-  fetchStoreSettings,
   formatWorkingDaysLabel,
+  useStoreSettings,
 } from "../../utils/storeSettings"
 import { supabase } from "../../utils/supabase"
 import {
@@ -76,7 +74,7 @@ function Cart() {
   const [selectedAddressId, setSelectedAddressId] = useState("")
   const [addressesLoading, setAddressesLoading] = useState(false)
   const [addressesError, setAddressesError] = useState("")
-  const [customDispatchDays, setCustomDispatchDays] = useState(DEFAULT_CUSTOM_DISPATCH_DAYS)
+  const { customDispatchWorkingDays: customDispatchDays } = useStoreSettings()
   const hasTrackedCartViewRef = useRef(false)
 
   const loadCart = useCallback(async () => {
@@ -162,18 +160,6 @@ function Cart() {
   useEffect(() => {
     loadAddresses(userId)
   }, [loadAddresses, userId])
-
-  useEffect(() => {
-    let active = true
-    fetchStoreSettings()
-      .then((settings) => {
-        if (active && settings?.customDispatchWorkingDays) {
-          setCustomDispatchDays(settings.customDispatchWorkingDays)
-        }
-      })
-      .catch(() => {})
-    return () => { active = false }
-  }, [])
 
   useEffect(() => {
     try {
@@ -356,6 +342,7 @@ function Cart() {
                     const product = item.products || {}
                     const variant = item.product_variants || {}
                     const customUpload = item.custom_uploads?.[0]
+                    const selectedAddOns = getSelectedAddOnList(customUpload)
                     const image = parseCartListField(variant.image_urls || variant.image_url)[0] || PRODUCT_PLACEHOLDER_IMAGE
                     const quantity = item.quantity || 1
                     const isBusy = busyItemId === item.id
@@ -377,13 +364,13 @@ function Cart() {
                           {customUpload?.whatsapp_number && (
                             <span className="cart-custom-base">WhatsApp preview: {customUpload.whatsapp_number}</span>
                           )}
-                          {customUpload?.base_text && (
-                            <span className="cart-custom-base">
-                              {customUpload.custom_text_type === "name_plate" ? "Name plate" : "Name"}: {customUpload.base_text}
-                              {customUpload.base_fee - (customUpload.product_box ? GIFT_BOX_FEE : 0) ? ` (+${formatCartPrice(customUpload.base_fee - (customUpload.product_box ? GIFT_BOX_FEE : 0))})` : ""}
+                          {selectedAddOns.map((addon, idx) => (
+                            <span className="cart-custom-base" key={`${addon.id || addon.label}-${idx}`}>
+                              {addon.label}
+                              {addon.text ? `: ${addon.text}` : ""}
+                              {addon.price > 0 ? ` (+${formatCartPrice(addon.price)})` : " (Free)"}
                             </span>
-                          )}
-                          {customUpload?.product_box && <span className="cart-custom-base">Product box (+{formatCartPrice(GIFT_BOX_FEE)})</span>}
+                          ))}
                           <p>{formatCartPrice(item.price)}</p>
 
                           <div className="cart-quantity-stepper" aria-label="Quantity selector">

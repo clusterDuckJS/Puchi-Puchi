@@ -24,27 +24,37 @@ export {
 };
 
 export const STORE_SETTINGS_UPDATED_EVENT = "puchi-store-settings-updated";
-const STORE_SETTINGS_CACHE_KEY = "puchi-store-settings-v2";
-const STORE_SETTINGS_TTL_MS = 60 * 1000;
+const STORE_SETTINGS_CACHE_KEY = "puchi-store-settings-v3";
+const STORE_SETTINGS_TTL_MS = 5 * 1000;
 
 let memoryEntry = null;
 let inFlightPromise = null;
 
-const readCachedSettings = () => {
+const getStorage = () => {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+};
+
+const readCachedSettings = ({ ignoreExpiry = false } = {}) => {
   const now = Date.now();
-  if (memoryEntry && memoryEntry.expiresAt > now) {
+  if (memoryEntry && (ignoreExpiry || memoryEntry.expiresAt > now)) {
     return memoryEntry.data;
   }
 
-  if (typeof window === "undefined") return null;
+  const storage = getStorage();
+  if (!storage) return null;
 
   try {
-    const raw = window.sessionStorage.getItem(STORE_SETTINGS_CACHE_KEY);
+    const raw = storage.getItem(STORE_SETTINGS_CACHE_KEY);
     if (!raw) return null;
 
     const parsed = JSON.parse(raw);
-    if (!parsed || parsed.expiresAt <= now) {
-      window.sessionStorage.removeItem(STORE_SETTINGS_CACHE_KEY);
+    if (!parsed || (!ignoreExpiry && parsed.expiresAt <= now)) {
+      if (!ignoreExpiry) storage.removeItem(STORE_SETTINGS_CACHE_KEY);
       return null;
     }
 
@@ -63,9 +73,10 @@ const writeCachedSettings = (data) => {
 
   memoryEntry = entry;
 
-  if (typeof window !== "undefined") {
+  const storage = getStorage();
+  if (storage) {
     try {
-      window.sessionStorage.setItem(STORE_SETTINGS_CACHE_KEY, JSON.stringify(entry));
+      storage.setItem(STORE_SETTINGS_CACHE_KEY, JSON.stringify(entry));
     } catch {
       // Ignore storage quota errors.
     }
@@ -80,16 +91,18 @@ export const notifyStoreSettingsUpdated = (data) => {
 
 export const invalidateStoreSettingsCache = () => {
   memoryEntry = null;
-  if (typeof window !== "undefined") {
+  const storage = getStorage();
+  if (storage) {
     try {
-      window.sessionStorage.removeItem(STORE_SETTINGS_CACHE_KEY);
+      storage.removeItem(STORE_SETTINGS_CACHE_KEY);
     } catch {
       // Ignore storage errors.
     }
   }
 };
 
-export const getInitialStoreSettingsSnapshot = () => readCachedSettings() || getDefaultStoreSettings();
+export const getInitialStoreSettingsSnapshot = () =>
+  readCachedSettings({ ignoreExpiry: true }) || getDefaultStoreSettings();
 
 export const fetchStoreSettings = async ({ forceRefresh = false } = {}) => {
   if (!forceRefresh) {
@@ -207,28 +220,48 @@ export const useStoreSettings = () => {
   useEffect(() => {
     let active = true;
 
-    fetchStoreSettings()
-      .then((next) => {
-        if (active && next) setSettings(next);
-      })
-      .catch(() => {});
+    const refresh = () => {
+      fetchStoreSettings({ forceRefresh: true })
+        .then((next) => {
+          if (active && next) setSettings(next);
+        })
+        .catch(() => {});
+    };
+
+    refresh();
 
     const handleUpdated = (event) => {
       if (event?.detail) {
         setSettings(event.detail);
       } else {
-        fetchStoreSettings({ forceRefresh: true })
-          .then((next) => {
-            if (active && next) setSettings(next);
-          })
-          .catch(() => {});
+        refresh();
+      }
+    };
+
+    const handleStorage = (event) => {
+      if (event.key === STORE_SETTINGS_CACHE_KEY) {
+        invalidateStoreSettingsCache();
+        refresh();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        refresh();
       }
     };
 
     window.addEventListener(STORE_SETTINGS_UPDATED_EVENT, handleUpdated);
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", handleVisibility);
+
     return () => {
       active = false;
       window.removeEventListener(STORE_SETTINGS_UPDATED_EVENT, handleUpdated);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
 

@@ -195,6 +195,7 @@ export const addItemToCart = async ({
   customBaseFee = 0,
   customTextType = null,
   addProductBox = false,
+  selectedAddOns = [],
 }) => {
   if (!userId) {
     throw new Error("Please log in before adding items to your cart.")
@@ -215,14 +216,36 @@ export const addItemToCart = async ({
 
   const hasCustomUpload = Boolean(customImageUrl)
   const normalizedWhatsAppNumber = whatsappNumber.trim().slice(0, 32)
-  const normalizedBaseText = customBaseText.trim().slice(0, 40)
-  const baseFee = (normalizedBaseText ? Number(customBaseFee) || 0 : 0) + (addProductBox ? GIFT_BOX_FEE : 0)
-  const normalizedTextType = normalizedBaseText && customTextType === "name_plate" ? "name_plate" : (normalizedBaseText ? "name" : null)
+  const normalizedAddOns = (Array.isArray(selectedAddOns) ? selectedAddOns : [])
+    .filter((addon) => addon && (addon.id || addon.label))
+    .map((addon) => ({
+      id: String(addon.id || ""),
+      label: String(addon.label || "Add-on").trim().slice(0, 80),
+      price: Math.max(0, Math.round(Number(addon.price) || 0)),
+      text: addon.text ? String(addon.text).trim().slice(0, 40) : null,
+    }))
+
+  const hasDynamicAddOns = normalizedAddOns.length > 0
+  const textAddOn = normalizedAddOns.find((addon) => Boolean(addon.text))
+  const boxAddOn = normalizedAddOns.find(
+    (addon) => addon.id === "product_box" || addon.label.toLowerCase().includes("box"),
+  )
+
+  const normalizedBaseText = hasDynamicAddOns
+    ? (textAddOn?.text || "")
+    : customBaseText.trim().slice(0, 40)
+  const baseFee = hasDynamicAddOns
+    ? normalizedAddOns.reduce((sum, addon) => sum + addon.price, 0)
+    : (normalizedBaseText ? Number(customBaseFee) || 0 : 0) + (addProductBox ? GIFT_BOX_FEE : 0)
+  const normalizedTextType = hasDynamicAddOns
+    ? (textAddOn ? (textAddOn.id === "name_plate" || textAddOn.price > 0 ? "name_plate" : "name") : null)
+    : (normalizedBaseText && customTextType === "name_plate" ? "name_plate" : (normalizedBaseText ? "name" : null))
+  const effectiveProductBox = hasDynamicAddOns ? Boolean(boxAddOn) : Boolean(addProductBox)
   const itemPrice = price + baseFee
 
   let cartItem = null
 
-  if (!hasCustomUpload && !normalizedWhatsAppNumber && !normalizedBaseText && !addProductBox) {
+  if (!hasCustomUpload && !normalizedWhatsAppNumber && !normalizedBaseText && !effectiveProductBox && !hasDynamicAddOns) {
     const { data: matchingItems, error: itemError } = await supabase
       .from("order_items")
       .select(`
@@ -277,7 +300,7 @@ export const addItemToCart = async ({
     cartItem = data
   }
 
-  if (hasCustomUpload || normalizedWhatsAppNumber || normalizedBaseText || addProductBox) {
+  if (hasCustomUpload || normalizedWhatsAppNumber || normalizedBaseText || effectiveProductBox || hasDynamicAddOns) {
     const { error } = await supabase
       .from("custom_uploads")
       .insert({
@@ -287,7 +310,8 @@ export const addItemToCart = async ({
         base_text: normalizedBaseText || null,
         base_fee: baseFee,
         custom_text_type: normalizedTextType,
-        product_box: addProductBox,
+        product_box: effectiveProductBox,
+        selected_add_ons: normalizedAddOns,
         status: "pending",
       })
 
@@ -429,6 +453,7 @@ export const fetchCart = async (userId) => {
         base_fee,
         custom_text_type,
         product_box,
+        selected_add_ons,
         status,
         notes
       )

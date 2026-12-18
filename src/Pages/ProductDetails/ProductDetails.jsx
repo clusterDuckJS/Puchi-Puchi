@@ -21,16 +21,15 @@ import { supabase } from '../../utils/supabase'
 import ProductCard from '../../Components/ProductCard/ProductCard'
 import {
   addItemToCart,
-  CUSTOM_BASE_FEE,
   deleteCustomOrderImage,
   formatCartPrice,
   getCurrentUserId,
-  GIFT_BOX_FEE,
   uploadCustomOrderImage,
 } from '../../utils/cart'
 import { fetchActiveProducts, fetchProductDetailsByKey } from '../../utils/catalogCache'
 import {
   getLowestPricedVariant,
+  getProductAddOns,
   getVariantDiscountPercent,
   isCustomProduct,
   parseListField,
@@ -40,10 +39,9 @@ import { isTimeoutError, withRequestTimeout } from '../../utils/request'
 import { sanitizeRichText } from '../../utils/richText'
 import { deleteReviewImage, uploadReviewImage } from '../../utils/reviews'
 import {
-  fetchStoreSettings,
   formatWorkingDaysLabel,
   getCurrentMonthLabel,
-  getDefaultStoreSettings,
+  useStoreSettings,
 } from '../../utils/storeSettings'
 import { isProductWishlisted, toggleWishlistProduct } from '../../utils/wishlist'
 import { trackAddToCart, trackAddToWishlist, trackViewItem } from '../../utils/analytics'
@@ -393,13 +391,13 @@ function ProductDetails() {
   const navigate = useNavigate()
   const customImageInputRef = useRef(null)
   const whatsAppInputRef = useRef(null)
-  const customBaseTextInputRef = useRef(null)
+  const addOnInputRefs = useRef({})
   const whatsAppId = useId()
-  const baseTextId = useId()
+  const addOnFieldPrefix = useId()
   const customImageId = useId()
   const [product, setProduct] = useState(null)
   const [relatedProducts, setRelatedProducts] = useState([])
-  const [storeSettings, setStoreSettings] = useState(getDefaultStoreSettings)
+  const storeSettings = useStoreSettings()
   const [reviewStats, setReviewStats] = useState({ count: 0, average: 0 })
   const [quantity, setQuantity] = useState(1)
   const [selectedVariantId, setSelectedVariantId] = useState(null)
@@ -413,9 +411,8 @@ function ProductDetails() {
   const [customImageFile, setCustomImageFile] = useState(null)
   const [customImagePreview, setCustomImagePreview] = useState("")
   const [whatsAppNumber, setWhatsAppNumber] = useState("")
-  const [customNameOption, setCustomNameOption] = useState("none")
-  const [customBaseText, setCustomBaseText] = useState("")
-  const [includeProductBox, setIncludeProductBox] = useState(false)
+  const [selectedAddOnIds, setSelectedAddOnIds] = useState([])
+  const [addOnTexts, setAddOnTexts] = useState({})
   const [isWishlisted, setIsWishlisted] = useState(false)
   const [isTogglingWishlist, setIsTogglingWishlist] = useState(false)
   const [openAuth, setOpenAuth] = useState(false)
@@ -436,16 +433,12 @@ function ProductDetails() {
       setProductError("")
 
       try {
-        const [data, settings] = await Promise.all([
-          fetchProductDetailsByKey(productKey, {
-            isUuid: UUID_PATTERN.test(productKey),
-          }),
-          fetchStoreSettings().catch(() => getDefaultStoreSettings()),
-        ])
+        const data = await fetchProductDetailsByKey(productKey, {
+          isUuid: UUID_PATTERN.test(productKey),
+        })
 
         if (!isCurrent) return
         setProduct(data)
-        if (settings) setStoreSettings(settings)
       } catch (error) {
         if (isCurrent) {
           console.error(error)
@@ -500,9 +493,8 @@ function ProductDetails() {
     setCustomImageFile(null)
     setCustomImagePreview("")
     setWhatsAppNumber(savedDraft?.whatsAppNumber || "")
-    setCustomNameOption(savedDraft?.customNameOption || "none")
-    setCustomBaseText(savedDraft?.customBaseText || "")
-    setIncludeProductBox(Boolean(savedDraft?.includeProductBox))
+    setSelectedAddOnIds(Array.isArray(savedDraft?.selectedAddOnIds) ? savedDraft.selectedAddOnIds : [])
+    setAddOnTexts(savedDraft?.addOnTexts && typeof savedDraft.addOnTexts === "object" ? savedDraft.addOnTexts : {})
     setCartError("")
     setCartMessage("")
     setInvalidField("")
@@ -621,21 +613,14 @@ function ProductDetails() {
   const hasDiscount = discountPrice > 0 && regularPrice > 0 && discountPrice < regularPrice
   const discountPercent = getVariantDiscountPercent(variant)
   const price = hasDiscount ? discountPrice : regularPrice
-  const canAddName = product.allow_custom_name === true
-  const canAddNamePlate = product.allow_name_plate === true
-  const canAddProductBox = product.allow_product_box === true
-  const hasNameOptions = canAddName || canAddNamePlate || canAddProductBox
-  const selectedNameOption = customNameOption === "name_plate" && canAddNamePlate
-    ? "name_plate"
-    : customNameOption === "name" && canAddName
-      ? "name"
-      : "none"
-  const customNameFee = selectedNameOption === "name_plate" ? CUSTOM_BASE_FEE : 0
-  const productBoxFee = includeProductBox ? GIFT_BOX_FEE : 0
-  const unitDisplayPrice = price + customNameFee + productBoxFee
+  const availableAddOns = getProductAddOns(product)
+  const hasNameOptions = availableAddOns.length > 0
+  const selectedAddOns = availableAddOns.filter((addon) => selectedAddOnIds.includes(addon.id))
+  const addOnFeeTotal = selectedAddOns.reduce((sum, addon) => sum + addon.price, 0)
+  const unitDisplayPrice = price + addOnFeeTotal
   const totalDisplayPrice = unitDisplayPrice * quantity
   const formattedPrice = formatCartPrice(unitDisplayPrice)
-  const formattedRegularPrice = formatCartPrice(regularPrice + customNameFee + productBoxFee)
+  const formattedRegularPrice = formatCartPrice(regularPrice + addOnFeeTotal)
   const variantImages = parseListField(variant?.image_urls || variant?.image_url)
   const image = variantImages[selectedImageIndex] || variantImages[0] || PRODUCT_PLACEHOLDER_IMAGE
   const categories = parseListField(product.categories || product.category)
@@ -671,9 +656,8 @@ function ProductDetails() {
           selectedVariantId: variant?.id,
           quantity,
           whatsAppNumber,
-          customNameOption,
-          customBaseText,
-          includeProductBox,
+          selectedAddOnIds,
+          addOnTexts,
         })
         setOpenAuth(true)
         return
@@ -740,11 +724,13 @@ function ProductDetails() {
       return
     }
 
-    if (selectedNameOption !== "none" && !customBaseText.trim()) {
-      setInvalidField("customBaseText")
-      setCartError("Please enter the name or text for this personalization.")
-      customBaseTextInputRef.current?.focus()
-      return
+    for (const addon of selectedAddOns) {
+      if (addon.requires_text && !(addOnTexts[addon.id] || "").trim()) {
+        setInvalidField(`addon:${addon.id}`)
+        setCartError(`Please enter text for "${addon.label}".`)
+        addOnInputRefs.current[addon.id]?.focus()
+        return
+      }
     }
 
     setIsAddingToCart(true)
@@ -758,9 +744,8 @@ function ProductDetails() {
           selectedVariantId: variant.id,
           quantity,
           whatsAppNumber,
-          customNameOption,
-          customBaseText,
-          includeProductBox,
+          selectedAddOnIds,
+          addOnTexts,
         })
         setOpenAuth(true)
         return
@@ -772,6 +757,15 @@ function ProductDetails() {
 
       uploadedCustomImagePath = uploadedCustomImage?.path || ""
 
+      const preparedAddOns = selectedAddOns.map((addon) => ({
+        id: addon.id,
+        label: addon.label,
+        price: addon.price,
+        text: addon.requires_text
+          ? (addOnTexts[addon.id] || "").trim().slice(0, CUSTOM_BASE_TEXT_MAX_LENGTH)
+          : null,
+      }))
+
       await addItemToCart({
         userId,
         productId: product.id,
@@ -780,10 +774,7 @@ function ProductDetails() {
         price,
         customImageUrl: uploadedCustomImage?.publicUrl || null,
         whatsappNumber: isMadeJustForYou ? whatsAppNumber : "",
-        customBaseText: selectedNameOption !== "none" ? customBaseText : "",
-        customBaseFee: customNameFee,
-        customTextType: selectedNameOption === "name_plate" ? "name_plate" : "name",
-        addProductBox: includeProductBox,
+        selectedAddOns: preparedAddOns,
       })
 
       clearProductDraft(product.id)
@@ -797,6 +788,8 @@ function ProductDetails() {
       setCustomImageFile(null)
       setCustomImagePreview("")
       setWhatsAppNumber("")
+      setSelectedAddOnIds([])
+      setAddOnTexts({})
       setInvalidField("")
     } catch (error) {
       if (uploadedCustomImagePath) {
@@ -813,11 +806,25 @@ function ProductDetails() {
     }
   }
 
-  const handleCustomBaseTextChange = (event) => {
+  const toggleAddOn = (addonId) => {
     setCartMessage("")
     setCartError("")
-    if (invalidField === "customBaseText") setInvalidField("")
-    setCustomBaseText(event.target.value.slice(0, CUSTOM_BASE_TEXT_MAX_LENGTH))
+    if (invalidField === `addon:${addonId}`) setInvalidField("")
+    setSelectedAddOnIds((current) => (
+      current.includes(addonId)
+        ? current.filter((id) => id !== addonId)
+        : [...current, addonId]
+    ))
+  }
+
+  const handleAddOnTextChange = (addonId, value) => {
+    setCartMessage("")
+    setCartError("")
+    if (invalidField === `addon:${addonId}`) setInvalidField("")
+    setAddOnTexts((current) => ({
+      ...current,
+      [addonId]: value.slice(0, CUSTOM_BASE_TEXT_MAX_LENGTH),
+    }))
   }
 
   const handleWhatsAppNumberChange = (event) => {
@@ -1037,11 +1044,12 @@ function ProductDetails() {
                     </>
                   )}
                 </div>
-                {(customNameFee > 0 || productBoxFee > 0) && (
+                {selectedAddOns.length > 0 && (
                   <small className="product-price-breakdown">
                     Includes {formatCartPrice(price)} base
-                    {customNameFee > 0 ? ` + ${formatCartPrice(customNameFee)} name plate` : ""}
-                    {productBoxFee > 0 ? ` + ${formatCartPrice(productBoxFee)} gift box` : ""}
+                    {selectedAddOns.map((addon) => (
+                      ` + ${addon.price > 0 ? formatCartPrice(addon.price) : "Free"} ${addon.label}`
+                    )).join("")}
                   </small>
                 )}
               </div>
@@ -1207,99 +1215,52 @@ function ProductDetails() {
 
                 {hasNameOptions && (
                   <fieldset className="custom-fieldset custom-name-options">
-                    <legend>{isMadeJustForYou ? "2. Personalization & Gift Box" : "Personalization & Gift Box"}</legend>
+                    <legend>{isMadeJustForYou ? "2. Personalization & Add-ons" : "Personalization & Add-ons"}</legend>
 
-                    {canAddNamePlate && (
-                      <label className={`custom-base-option ${selectedNameOption === "name_plate" ? "selected" : ""}`}>
-                        <input
-                          type="radio"
-                          name="customNameOption"
-                          checked={selectedNameOption === "name_plate"}
-                          onChange={() => {
-                            setCustomNameOption("name_plate")
-                            setCartMessage("")
-                            setCartError("")
-                          }}
-                        />
-                        <span>
-                          <strong>Add name plate</strong>
-                          <small>+{formatCartPrice(CUSTOM_BASE_FEE)}</small>
-                        </span>
-                      </label>
-                    )}
+                    {availableAddOns.map((addon) => {
+                      const isSelected = selectedAddOnIds.includes(addon.id)
+                      const textValue = addOnTexts[addon.id] || ""
+                      const inputId = `${addOnFieldPrefix}-${addon.id}`
+                      const isInvalid = invalidField === `addon:${addon.id}`
 
-                    {canAddName && (
-                      <label className={`custom-base-option ${selectedNameOption === "name" ? "selected" : ""}`}>
-                        <input
-                          type="radio"
-                          name="customNameOption"
-                          checked={selectedNameOption === "name"}
-                          onChange={() => {
-                            setCustomNameOption("name")
-                            setCartMessage("")
-                            setCartError("")
-                          }}
-                        />
-                        <span>
-                          <strong>Add name on base</strong>
-                          <small>No extra cost</small>
-                        </span>
-                      </label>
-                    )}
+                      return (
+                        <div className={`custom-addon-group ${isSelected ? "selected" : ""}`} key={addon.id}>
+                          <label className={`custom-base-option ${isSelected ? "selected" : ""}`}>
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleAddOn(addon.id)}
+                            />
+                            <span>
+                              <strong>{addon.label}</strong>
+                              <small>{addon.price > 0 ? `+${formatCartPrice(addon.price)}` : "Free"}</small>
+                            </span>
+                          </label>
 
-                    <label className={`custom-base-option ${selectedNameOption === "none" ? "selected" : ""}`}>
-                      <input
-                        type="radio"
-                        name="customNameOption"
-                        checked={selectedNameOption === "none"}
-                        onChange={() => {
-                          setCustomNameOption("none")
-                          setCustomBaseText("")
-                          setCartMessage("")
-                          setCartError("")
-                        }}
-                      />
-                      <span>
-                        <strong>No name</strong>
-                        <small>Keep it clean</small>
-                      </span>
-                    </label>
-
-                    {selectedNameOption !== "none" && (
-                      <label className="custom-base-text" htmlFor={baseTextId}>
-                        <span>{selectedNameOption === "name_plate" ? "Name plate text" : "Name on base"}</span>
-                        <input
-                          id={baseTextId}
-                          ref={customBaseTextInputRef}
-                          type="text"
-                          value={customBaseText}
-                          onChange={handleCustomBaseTextChange}
-                          maxLength={CUSTOM_BASE_TEXT_MAX_LENGTH}
-                          placeholder="Name or short message"
-                          aria-invalid={invalidField === "customBaseText"}
-                          aria-describedby={`${baseTextId}-count`}
-                        />
-                        <small id={`${baseTextId}-count`}>{customBaseText.length}/{CUSTOM_BASE_TEXT_MAX_LENGTH} characters</small>
-                      </label>
-                    )}
-
-                    {canAddProductBox && (
-                      <label className={`custom-base-option ${includeProductBox ? "selected" : ""}`}>
-                        <input
-                          type="checkbox"
-                          checked={includeProductBox}
-                          onChange={(event) => {
-                            setIncludeProductBox(event.target.checked)
-                            setCartMessage("")
-                            setCartError("")
-                          }}
-                        />
-                        <span>
-                          <strong>Add gift / product box</strong>
-                          <small>+{formatCartPrice(GIFT_BOX_FEE)}</small>
-                        </span>
-                      </label>
-                    )}
+                          {isSelected && addon.requires_text && (
+                            <label className="custom-base-text custom-addon-text-input" htmlFor={inputId}>
+                              <span>{addon.text_label || addon.label}</span>
+                              <input
+                                id={inputId}
+                                ref={(el) => {
+                                  addOnInputRefs.current[addon.id] = el
+                                }}
+                                type="text"
+                                value={textValue}
+                                onChange={(event) => handleAddOnTextChange(addon.id, event.target.value)}
+                                maxLength={CUSTOM_BASE_TEXT_MAX_LENGTH}
+                                placeholder={addon.text_placeholder || "Name or short message"}
+                                aria-invalid={isInvalid}
+                                aria-describedby={`${inputId}-count`}
+                              />
+                              <small id={`${inputId}-count`}>
+                                {textValue.length}/{CUSTOM_BASE_TEXT_MAX_LENGTH} characters
+                              </small>
+                            </label>
+                          )}
+                        </div>
+                      )
+                    })}
                   </fieldset>
                 )}
               </div>

@@ -7,8 +7,11 @@ import {
   getOrderStageIndex,
 } from "./orders.js";
 import {
+  buildLegacyAddOnFlags,
   getLowestPricedVariant,
   getLowestVariantPrice,
+  getProductAddOns,
+  getSelectedAddOnList,
   getVariantDiscountPercent,
   getVariantDisplayPrice,
   isCustomProduct,
@@ -492,4 +495,53 @@ test("custom product helpers, discount percentages, and store availability norma
   });
   assert.equal(intel.kpis.lowStockCount, 1);
   assert.equal(intel.lowStockVariants[0].productName, "Miso Cat");
+
+  // Dynamic add-ons helpers & legacy fallback
+  const legacyAddOns = getProductAddOns({
+    allow_name_plate: true,
+    allow_custom_name: false,
+    allow_product_box: true,
+  });
+  assert.equal(legacyAddOns.length, 2);
+  assert.equal(legacyAddOns[0].id, "name_plate");
+  assert.equal(legacyAddOns[1].id, "product_box");
+
+  // Empty array on add_ons explicitly means 0 add-ons even if legacy flags are true
+  assert.deepEqual(
+    getProductAddOns({ add_ons: [], allow_name_plate: true }),
+    [],
+  );
+
+  const customAddOns = getProductAddOns({
+    add_ons: [
+      { id: "led_base", label: "LED Acrylic Base", price: 25000, requires_text: false },
+      { id: "engraving", label: "Custom Engraving", price: 12000, requires_text: true, text_label: "Message" },
+    ],
+  });
+  assert.equal(customAddOns.length, 2);
+  assert.equal(customAddOns[1].text_label, "Message");
+  assert.deepEqual(buildLegacyAddOnFlags(customAddOns), {
+    allow_name_plate: true,
+    allow_custom_name: false,
+    allow_product_box: false,
+  });
+
+  assert.deepEqual(
+    getSelectedAddOnList({
+      selected_add_ons: [{ id: "led_base", label: "LED Acrylic Base", price: 25000, text: null }],
+    }),
+    [{ id: "led_base", label: "LED Acrylic Base", price: 25000, text: "" }],
+  );
+  assert.deepEqual(
+    getSelectedAddOnList({
+      base_text: "Miso",
+      custom_text_type: "name_plate",
+      base_fee: 25000,
+      product_box: true,
+    }),
+    [
+      { id: "name_plate", label: "Name plate", price: 10000, text: "Miso" },
+      { id: "product_box", label: "Product box", price: 15000, text: "" },
+    ],
+  );
 });

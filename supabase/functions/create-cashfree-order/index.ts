@@ -196,8 +196,10 @@ serve(async (request) => {
         category,
         categories,
         is_active,
+        allow_custom_name,
         allow_name_plate,
-        allow_product_box
+        allow_product_box,
+        add_ons
       ),
       product_variants (
         name,
@@ -211,7 +213,8 @@ serve(async (request) => {
         base_text,
         base_fee,
         custom_text_type,
-        product_box
+        product_box,
+        selected_add_ons
       )
     `)
     .eq("order_id", order.id)
@@ -270,18 +273,61 @@ serve(async (request) => {
       return jsonResponse({ error: `${itemName} is no longer available.` }, 400)
     }
 
-    const hasNamePlate = Boolean(
-      customUpload?.base_text &&
-      customUpload?.custom_text_type === "name_plate" &&
-      product?.allow_name_plate === true,
-    )
-    const hasProductBox = Boolean(
-      customUpload?.product_box === true &&
-      product?.allow_product_box === true,
-    )
-    const authoritativeAddOnFee =
-      (hasNamePlate ? NAME_PLATE_FEE : 0) +
-      (hasProductBox ? PRODUCT_BOX_FEE : 0)
+    type ProductAddOnRecord = {
+      id?: string
+      label?: string
+      price?: number
+      requires_text?: boolean
+    }
+    const configuredAddOns: ProductAddOnRecord[] = Array.isArray(product?.add_ons)
+      ? product.add_ons
+      : [
+          ...(product?.allow_name_plate === true ? [{ id: "name_plate", label: "Add name plate", price: NAME_PLATE_FEE, requires_text: true }] : []),
+          ...(product?.allow_custom_name === true ? [{ id: "custom_name", label: "Add name on base", price: 0, requires_text: true }] : []),
+          ...(product?.allow_product_box === true ? [{ id: "product_box", label: "Add gift / product box", price: PRODUCT_BOX_FEE, requires_text: false }] : []),
+        ]
+
+    const selectedAddOns = Array.isArray(customUpload?.selected_add_ons)
+      ? customUpload.selected_add_ons
+      : []
+
+    let authoritativeAddOnFee = 0
+
+    if (selectedAddOns.length > 0) {
+      const seenSelected = new Set<string>()
+      for (const selected of selectedAddOns) {
+        const selectedId = String(selected?.id || "")
+        const selectedLabel = String(selected?.label || "").trim().toLowerCase()
+        const matched = configuredAddOns.find((cfg) => (
+          (selectedId && String(cfg?.id || "") === selectedId) ||
+          (selectedLabel && String(cfg?.label || "").trim().toLowerCase() === selectedLabel)
+        ))
+        if (!matched) continue
+        const dedupeKey = String(matched.id || matched.label || "")
+        if (seenSelected.has(dedupeKey)) continue
+        seenSelected.add(dedupeKey)
+        const cfgPrice = Number(matched.price ?? 0)
+        if (Number.isFinite(cfgPrice) && cfgPrice > 0) {
+          authoritativeAddOnFee += Math.round(cfgPrice)
+        }
+      }
+    } else {
+      const hasNamePlate = Boolean(
+        customUpload?.base_text &&
+        customUpload?.custom_text_type === "name_plate" &&
+        (product?.allow_name_plate === true || configuredAddOns.some((a) => a.id === "name_plate")),
+      )
+      const hasProductBox = Boolean(
+        customUpload?.product_box === true &&
+        (product?.allow_product_box === true || configuredAddOns.some((a) => a.id === "product_box")),
+      )
+      const namePlatePrice = Number(configuredAddOns.find((a) => a.id === "name_plate")?.price ?? NAME_PLATE_FEE)
+      const productBoxPrice = Number(configuredAddOns.find((a) => a.id === "product_box")?.price ?? PRODUCT_BOX_FEE)
+      authoritativeAddOnFee =
+        (hasNamePlate ? Math.max(0, Math.round(namePlatePrice)) : 0) +
+        (hasProductBox ? Math.max(0, Math.round(productBoxPrice)) : 0)
+    }
+
     const authoritativeUnitPrice = baseVariantPrice + authoritativeAddOnFee
 
     if (item.price !== authoritativeUnitPrice) {

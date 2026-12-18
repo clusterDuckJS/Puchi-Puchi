@@ -5,7 +5,7 @@ import { fetchActiveProducts } from '../../utils/catalogCache'
 import { getLowestVariantPrice, isProductAvailable, parseListField } from '../../utils/products'
 import { isTimeoutError } from '../../utils/request'
 import { stripRichText } from '../../utils/richText'
-import { fetchStoreSettings, getDefaultStoreSettings } from '../../utils/storeSettings'
+import { useStoreSettings } from '../../utils/storeSettings'
 import { buildGaItem, trackSearch, trackViewItemList } from '../../utils/analytics'
 import './shop.css'
 
@@ -34,7 +34,7 @@ function Shop() {
   const sortOrder = searchParams.get('sort') || 'newest'
   const inStockOnly = searchParams.get('inStock') === '1'
   const [products, setProducts] = useState([])
-  const [storeSettings, setStoreSettings] = useState(getDefaultStoreSettings)
+  const storeSettings = useStoreSettings()
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
@@ -49,13 +49,9 @@ function Shop() {
       setErrorMessage('')
 
       try {
-        const [data, settings] = await Promise.all([
-          fetchActiveProducts(),
-          fetchStoreSettings().catch(() => getDefaultStoreSettings()),
-        ])
+        const data = await fetchActiveProducts()
         if (!isCurrent) return
         setProducts(data || [])
-        if (settings) setStoreSettings(settings)
       } catch (error) {
         if (isCurrent) {
           console.error('Shop products error:', error)

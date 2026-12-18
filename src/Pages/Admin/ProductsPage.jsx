@@ -23,11 +23,15 @@ import {
   LuX,
 } from "react-icons/lu";
 import {
+  buildLegacyAddOnFlags,
   getLowestVariantPrice,
+  getProductAddOns,
   getVariantDiscountPercent,
   isCustomProduct,
+  normalizeAddOnId,
   parseListField,
   PRODUCT_PLACEHOLDER_IMAGE,
+  STANDARD_ADD_ON_PRESETS,
 } from "../../utils/products";
 import { invalidateCatalogCache } from "../../utils/catalogCache";
 import { isTimeoutError, withRequestTimeout } from "../../utils/request";
@@ -78,6 +82,22 @@ const createBlankVariant = () => ({
   is_active: true,
 });
 
+const createBlankAddOn = () => ({
+  id: "",
+  label: "",
+  priceRupees: "0",
+  requires_text: false,
+  text_label: "",
+});
+
+const toFormAddOn = (addon) => ({
+  id: addon.id || "",
+  label: addon.label || "",
+  priceRupees: Number(addon.price || 0) > 0 ? centsToRupees(addon.price) : "0",
+  requires_text: Boolean(addon.requires_text),
+  text_label: addon.text_label || "",
+});
+
 const createBlankProductForm = () => ({
   name: "",
   categories: [],
@@ -88,9 +108,7 @@ const createBlankProductForm = () => ({
   is_featured: false,
   is_best_seller: false,
   is_new_arrival: false,
-  allow_custom_name: false,
-  allow_name_plate: false,
-  allow_product_box: false,
+  add_ons: [],
   variants: [createBlankVariant()],
 });
 
@@ -375,6 +393,7 @@ function ProductFormModal({
   form,
   mode,
   categoryOptions,
+  addOnSuggestions,
   storeSettings,
   onClose,
   onProductChange,
@@ -383,6 +402,10 @@ function ProductFormModal({
   onAddCustomCategory,
   onRemoveCategory,
   onDescriptionImageUpload,
+  onAddAddOn,
+  onAddPresetAddOn,
+  onChangeAddOn,
+  onRemoveAddOn,
   onVariantChange,
   onVariantImageChange,
   onVariantImageUpload,
@@ -669,26 +692,124 @@ function ProductFormModal({
 
             {/* Step 4: Personalization & Add-ons */}
             <fieldset className="admin-dialog-section">
-              <legend>4. Personalization &amp; Add-ons</legend>
-              <p className="admin-section-sub">
-                Choose optional extras shoppers can select before adding to cart.
-              </p>
-              <div className="admin-checkbox-grid">
-                {[
-                  ["allow_name_plate", "Add name plate (+₹100)"],
-                  ["allow_custom_name", "Add name on base (Free)"],
-                  ["allow_product_box", "Add gift / product box (+₹150)"],
-                ].map(([key, label]) => (
-                  <label className={`admin-check ${form[key] ? "is-checked" : ""}`} key={key}>
-                    <input
-                      type="checkbox"
-                      checked={form[key]}
-                      onChange={(event) => onProductChange(key, event.target.checked)}
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
+              <div className="admin-dialog-section-head">
+                <legend>4. Personalization &amp; Add-ons</legend>
+                <button type="button" className="admin-chip-add-btn" onClick={onAddAddOn} disabled={isBusy}>
+                  <LuPlus aria-hidden="true" />
+                  <span>Add Option</span>
+                </button>
               </div>
+              <p className="admin-section-sub">
+                Add, edit, or delete optional extras shoppers can pick on the product page (e.g. name plates, gift boxes, bases, accessories).
+              </p>
+
+              {addOnSuggestions.length > 0 && (
+                <div className="admin-addon-presets">
+                  <span>Quick add:</span>
+                  {addOnSuggestions.map((preset) => {
+                    const alreadyAdded = form.add_ons.some(
+                      (item) => (
+                        (preset.id && item.id === preset.id) ||
+                        item.label.trim().toLowerCase() === preset.label.trim().toLowerCase()
+                      ),
+                    );
+                    const priceText = Number(preset.price || 0) > 0
+                      ? `+₹${(Number(preset.price) / 100).toLocaleString("en-IN")}`
+                      : "Free";
+
+                    return (
+                      <button
+                        key={`${preset.id}-${preset.label}`}
+                        type="button"
+                        className={`admin-addon-preset-btn ${alreadyAdded ? "is-added" : ""}`}
+                        disabled={alreadyAdded || isBusy}
+                        onClick={() => onAddPresetAddOn(preset)}
+                      >
+                        {alreadyAdded ? <LuCheck aria-hidden="true" /> : <LuPlus aria-hidden="true" />}
+                        <span>{preset.label} ({priceText})</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {form.add_ons.length === 0 ? (
+                <p className="admin-addon-empty">
+                  No add-ons added yet. Click <strong>Add Option</strong> or choose a quick-add preset above.
+                </p>
+              ) : (
+                <div className="admin-addon-list">
+                  {form.add_ons.map((addon, addonIndex) => (
+                    <div className="admin-addon-card" key={addon.id ? `${addon.id}-${addonIndex}` : addonIndex}>
+                      <div className="admin-addon-card-grid">
+                        <div className="admin-field">
+                          <label htmlFor={`addonLabel-${addonIndex}`}>Option label *</label>
+                          <input
+                            id={`addonLabel-${addonIndex}`}
+                            type="text"
+                            maxLength={80}
+                            placeholder="e.g. Add name plate, LED display case"
+                            value={addon.label}
+                            onChange={(event) => onChangeAddOn(addonIndex, "label", event.target.value)}
+                            required
+                          />
+                        </div>
+
+                        <div className="admin-field">
+                          <label htmlFor={`addonPrice-${addonIndex}`}>Extra price (₹ · 0 = Free)</label>
+                          <input
+                            id={`addonPrice-${addonIndex}`}
+                            type="number"
+                            min="0"
+                            step="1"
+                            placeholder="0"
+                            value={addon.priceRupees}
+                            onChange={(event) => onChangeAddOn(addonIndex, "priceRupees", event.target.value)}
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          className="admin-dialog-remove-btn admin-addon-remove"
+                          aria-label={`Delete add-on ${addon.label || addonIndex + 1}`}
+                          disabled={isBusy}
+                          onClick={() => onRemoveAddOn(addonIndex)}
+                          title="Delete add-on"
+                        >
+                          <LuTrash2 aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      <div className="admin-addon-card-options">
+                        <label className={`admin-check admin-check-compact ${addon.requires_text ? "is-checked" : ""}`}>
+                          <input
+                            type="checkbox"
+                            checked={addon.requires_text}
+                            onChange={(event) => onChangeAddOn(addonIndex, "requires_text", event.target.checked)}
+                          />
+                          <span>Ask shopper for custom text</span>
+                        </label>
+
+                        {addon.requires_text && (
+                          <div className="admin-addon-text-prompt">
+                            <label htmlFor={`addonTextLabel-${addonIndex}`} className="visually-hidden">
+                              Text field prompt
+                            </label>
+                            <input
+                              id={`addonTextLabel-${addonIndex}`}
+                              type="text"
+                              maxLength={60}
+                              value={addon.text_label}
+                              placeholder="Text input prompt (e.g. Name plate text)"
+                              onChange={(event) => onChangeAddOn(addonIndex, "text_label", event.target.value)}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </fieldset>
 
             {/* Step 5: Variants, Pricing & Photos */}
@@ -1103,6 +1224,25 @@ function ProductsPage() {
     )
   ), [products]);
 
+  const addOnSuggestions = useMemo(() => {
+    const byKey = new Map();
+
+    for (const preset of STANDARD_ADD_ON_PRESETS) {
+      byKey.set(preset.label.toLowerCase(), preset);
+    }
+
+    for (const product of products) {
+      for (const addon of getProductAddOns(product)) {
+        const key = addon.label.toLowerCase();
+        if (!byKey.has(key)) {
+          byKey.set(key, addon);
+        }
+      }
+    }
+
+    return Array.from(byKey.values());
+  }, [products]);
+
   const catalogStats = useMemo(() => {
     let active = 0;
     let inactive = 0;
@@ -1213,9 +1353,7 @@ function ProductsPage() {
       is_featured: product.is_featured ?? false,
       is_best_seller: product.is_best_seller ?? false,
       is_new_arrival: product.is_new_arrival ?? false,
-      allow_custom_name: product.allow_custom_name ?? false,
-      allow_name_plate: product.allow_name_plate ?? false,
-      allow_product_box: product.allow_product_box ?? false,
+      add_ons: getProductAddOns(product).map(toFormAddOn),
       variants,
     };
   };
@@ -1286,6 +1424,44 @@ function ProductsPage() {
     setForm((current) => ({
       ...current,
       categories: removeCategoryFromList(current.categories, category),
+    }));
+  };
+
+  const addAddOn = () => {
+    setForm((current) => ({
+      ...current,
+      add_ons: [...current.add_ons, createBlankAddOn()],
+    }));
+  };
+
+  const addPresetAddOn = (preset) => {
+    setForm((current) => {
+      const exists = current.add_ons.some((item) => (
+        (preset.id && item.id === preset.id) ||
+        item.label.trim().toLowerCase() === preset.label.trim().toLowerCase()
+      ));
+      if (exists) return current;
+
+      return {
+        ...current,
+        add_ons: [...current.add_ons, toFormAddOn(preset)],
+      };
+    });
+  };
+
+  const changeAddOn = (index, field, value) => {
+    setForm((current) => ({
+      ...current,
+      add_ons: current.add_ons.map((addon, addonIndex) => (
+        addonIndex === index ? { ...addon, [field]: value } : addon
+      )),
+    }));
+  };
+
+  const removeAddOn = (index) => {
+    setForm((current) => ({
+      ...current,
+      add_ons: current.add_ons.filter((_, addonIndex) => addonIndex !== index),
     }));
   };
 
@@ -1461,6 +1637,46 @@ function ProductsPage() {
       return;
     }
 
+    const usedAddOnIds = new Set();
+    const normalizedAddOns = [];
+
+    for (let index = 0; index < form.add_ons.length; index += 1) {
+      const rawAddon = form.add_ons[index];
+      const label = String(rawAddon.label || "").trim();
+      const priceCents = rawAddon.priceRupees === "" ? 0 : rupeesToCents(rawAddon.priceRupees);
+
+      if (!label) {
+        setFormError(`Add-on ${index + 1} needs a label (or delete the empty row).`);
+        return;
+      }
+
+      if (!Number.isFinite(priceCents) || priceCents < 0) {
+        setFormError(`Add-on "${label}" needs a valid non-negative price.`);
+        return;
+      }
+
+      const baseId = rawAddon.id?.trim() || normalizeAddOnId(label, index);
+      let uniqueId = baseId;
+      let suffix = 2;
+      while (usedAddOnIds.has(uniqueId)) {
+        uniqueId = `${baseId}_${suffix}`;
+        suffix += 1;
+      }
+      usedAddOnIds.add(uniqueId);
+
+      const requiresText = Boolean(rawAddon.requires_text);
+      normalizedAddOns.push({
+        id: uniqueId,
+        label: label.slice(0, 80),
+        price: priceCents,
+        requires_text: requiresText,
+        text_label: requiresText ? (String(rawAddon.text_label || "").trim().slice(0, 60) || `${label} text`) : "",
+        text_placeholder: requiresText ? "Name or short message" : "",
+      });
+    }
+
+    const legacyAddOnFlags = buildLegacyAddOnFlags(normalizedAddOns);
+
     setSaving(true);
 
     const productPayload = {
@@ -1473,9 +1689,8 @@ function ProductsPage() {
       is_featured: form.is_featured,
       is_best_seller: form.is_best_seller,
       is_new_arrival: form.is_new_arrival,
-      allow_custom_name: form.allow_custom_name,
-      allow_name_plate: form.allow_name_plate,
-      allow_product_box: form.allow_product_box,
+      add_ons: normalizedAddOns,
+      ...legacyAddOnFlags,
     };
 
     const productRequest = editingProduct
@@ -1969,6 +2184,7 @@ function ProductsPage() {
           form={form}
           mode={modalMode}
           categoryOptions={categoryOptions}
+          addOnSuggestions={addOnSuggestions}
           storeSettings={storeSettings}
           onClose={closeModal}
           onProductChange={handleProductChange}
@@ -1977,6 +2193,10 @@ function ProductsPage() {
           onAddCustomCategory={addCustomCategory}
           onRemoveCategory={removeCategory}
           onDescriptionImageUpload={uploadDescriptionImage}
+          onAddAddOn={addAddOn}
+          onAddPresetAddOn={addPresetAddOn}
+          onChangeAddOn={changeAddOn}
+          onRemoveAddOn={removeAddOn}
           onVariantChange={handleVariantChange}
           onVariantImageChange={handleVariantImageChange}
           onVariantImageUpload={uploadVariantImage}

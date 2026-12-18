@@ -6,9 +6,8 @@ import { LuArrowRight, LuBox, LuCamera, LuCheck, LuWandSparkles } from 'react-ic
 import ProductCard from '../../Components/ProductCard/ProductCard'
 import { fetchActiveProducts } from '../../utils/catalogCache.js'
 import {
-  DEFAULT_CUSTOM_DISPATCH_DAYS,
-  fetchStoreSettings,
   formatWorkingDaysLabel,
+  useStoreSettings,
 } from '../../utils/storeSettings.js'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -16,24 +15,18 @@ function Home() {
   const navigate = useNavigate()
   const [newArrivals, setNewArrivals] = useState([])
   const [bestSellers, setBestSellers] = useState([])
-  const [dispatchDays, setDispatchDays] = useState(DEFAULT_CUSTOM_DISPATCH_DAYS)
+  const { customDispatchWorkingDays: dispatchDays } = useStoreSettings()
 
   useEffect(() => {
     let isCurrent = true
 
     const fetchProducts = async () => {
-      const [products, settings] = await Promise.all([
-        fetchActiveProducts(),
-        fetchStoreSettings().catch(() => null),
-      ])
+      const products = await fetchActiveProducts()
 
       if (!isCurrent) return
 
       setNewArrivals(products.filter((product) => product.is_new_arrival).slice(0, 3))
       setBestSellers(products.filter((product) => product.is_best_seller).slice(0, 3))
-      if (settings?.customDispatchWorkingDays) {
-        setDispatchDays(settings.customDispatchWorkingDays)
-      }
     }
 
     fetchProducts().catch((error) => {

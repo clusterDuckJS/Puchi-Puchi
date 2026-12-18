@@ -12,7 +12,7 @@ import {
 } from "react-icons/lu";
 import { useSearchParams } from "react-router-dom";
 import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomReferenceLink";
-import { GIFT_BOX_FEE } from "../../utils/cart";
+import { getSelectedAddOnList } from "../../utils/products";
 import {
   formatOrderNumber,
   formatShortDate,
@@ -258,6 +258,7 @@ function OrdersPage() {
               base_fee,
               custom_text_type,
               product_box,
+              selected_add_ons,
               status,
               notes
             )
@@ -889,9 +890,7 @@ function OrdersPage() {
                           const product = item.products || {};
                           const variant = item.product_variants || {};
                           const customUpload = item.custom_uploads?.[0];
-                          const customTextFee = customUpload
-                            ? customUpload.base_fee - (customUpload.product_box ? GIFT_BOX_FEE : 0)
-                            : 0;
+                          const selectedAddOns = getSelectedAddOnList(customUpload);
 
                           return (
                             <div className="admin-order-item-detail" key={item.id}>
@@ -905,16 +904,13 @@ function OrdersPage() {
                                 )}
                               </div>
 
-                              {customUpload?.base_text && (
-                                <em>
-                                  {customUpload.custom_text_type === "name_plate" ? "Name plate" : "Name"}: {customUpload.base_text}
-                                  {customTextFee > 0 ? ` (+${currency.format(customTextFee / 100)})` : ""}
+                              {selectedAddOns.map((addon, idx) => (
+                                <em key={`${addon.id || addon.label}-${idx}`}>
+                                  {addon.label}
+                                  {addon.text ? `: ${addon.text}` : ""}
+                                  {addon.price > 0 ? ` (+${currency.format(addon.price / 100)})` : " (Free)"}
                                 </em>
-                              )}
-
-                              {customUpload?.product_box && (
-                                <em>Product box (+{currency.format(GIFT_BOX_FEE / 100)})</em>
-                              )}
+                              ))}
 
                               {customUpload?.image_url && (
                                 <CustomReferenceLink
