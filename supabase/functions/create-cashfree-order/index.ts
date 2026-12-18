@@ -95,15 +95,6 @@ serve(async (request) => {
     return jsonResponse({ error: "Method not allowed" }, 405)
   }
 
-  const storePausedEnv = Deno.env.get("STORE_PAUSED")
-  const isStorePaused = storePausedEnv === undefined ? true : storePausedEnv !== "false"
-
-  if (isStorePaused) {
-    return jsonResponse({
-      error: "Our tiny workshop is currently at full capacity and paused until December 18th.",
-    }, 503)
-  }
-
   const supabaseUrl = Deno.env.get("SUPABASE_URL")
   const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY")
   const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
@@ -123,6 +114,30 @@ serve(async (request) => {
     return jsonResponse({ error: "Cashfree credentials are missing." }, 500)
   }
 
+  const serviceClient = createClient(supabaseUrl, supabaseServiceRoleKey)
+  const { data: storeSettingsRow, error: storeSettingsError } = await serviceClient
+    .from("store_settings")
+    .select("store_paused, store_reopen_date")
+    .eq("id", "default")
+    .maybeSingle()
+
+  const storePausedEnv = Deno.env.get("STORE_PAUSED")
+  const isStorePaused = !storeSettingsError && storeSettingsRow
+    ? Boolean(storeSettingsRow.store_paused)
+    : storePausedEnv === "true"
+
+  if (isStorePaused) {
+    const reopenLabel = typeof storeSettingsRow?.store_reopen_date === "string" &&
+      storeSettingsRow.store_reopen_date.trim() &&
+      storeSettingsRow.store_reopen_date.trim().toLowerCase() !== "soon"
+      ? `until ${storeSettingsRow.store_reopen_date.trim()}`
+      : "right now"
+
+    return jsonResponse({
+      error: `Our tiny workshop is currently paused ${reopenLabel}.`,
+    }, 503)
+  }
+
   const authorization = request.headers.get("Authorization")
 
   if (!authorization) {
@@ -134,7 +149,6 @@ serve(async (request) => {
       headers: { Authorization: authorization },
     },
   })
-  const serviceClient = createClient(supabaseUrl, supabaseServiceRoleKey)
   const { data: userData, error: userError } = await userClient.auth.getUser()
 
   if (userError || !userData.user) {

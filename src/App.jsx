@@ -3,7 +3,7 @@ import Header from './Components/Header/Header'
 import { Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import Footer from './Components/Footer/Footer';
 import { lazyWithRetry } from './utils/lazyWithRetry';
-import { STORE_PAUSED } from './utils/siteStatus';
+import { useStoreSettings } from './utils/storeSettings';
 import { trackPageView } from './utils/analytics';
 import { supabase } from './utils/supabase';
 
@@ -103,8 +103,9 @@ function App() {
 
   const navigate = useNavigate();
   const location = useLocation();
+  const { storePaused } = useStoreSettings();
   const isAdminRoute = location.pathname.startsWith("/admin");
-  const isPausedLandingRoute = STORE_PAUSED &&
+  const isPausedLandingRoute = storePaused &&
     !isAdminRoute &&
     location.pathname !== "/profile" &&
     location.pathname !== "/payment-status";
@@ -269,7 +270,7 @@ function App() {
       <RouteErrorBoundary>
         <Suspense fallback={<PageLoading />}>
         <Routes>
-          {STORE_PAUSED ? (
+          {storePaused ? (
             <>
               <Route path="/" element={<Paused />} />
               <Route path="/payment-status" element={<PaymentStatus />} />
@@ -343,7 +344,7 @@ function App() {
               )
             }
           />
-          {STORE_PAUSED && <Route path="*" element={<Paused />} />}
+          {storePaused && <Route path="*" element={<Paused />} />}
         </Routes>
         </Suspense>
       </RouteErrorBoundary>

@@ -1,5 +1,7 @@
 export const DEFAULT_CUSTOM_DISPATCH_DAYS = 5;
 export const DEFAULT_CUSTOM_MONTHLY_LIMIT = 20;
+export const DEFAULT_STORE_PAUSED = false;
+export const DEFAULT_STORE_REOPEN_DATE = "soon";
 
 export const getDefaultStoreSettings = () => ({
   customDispatchWorkingDays: DEFAULT_CUSTOM_DISPATCH_DAYS,
@@ -7,6 +9,8 @@ export const getDefaultStoreSettings = () => ({
   customSlotsOverride: null,
   customOrdersThisMonth: 0,
   remainingSlots: DEFAULT_CUSTOM_MONTHLY_LIMIT,
+  storePaused: DEFAULT_STORE_PAUSED,
+  storeReopenDate: DEFAULT_STORE_REOPEN_DATE,
   isFallback: true,
 });
 
@@ -41,6 +45,9 @@ export const normalizeAvailabilityPayload = (payload, fallbackOverride = false) 
   const remainingSlots = payload?.remaining_slots !== undefined && payload?.remaining_slots !== null
     ? Math.max(0, Math.round(Number(payload.remaining_slots)))
     : computedRemaining;
+  const storePaused = Boolean(payload?.store_paused);
+  const storeReopenDate = String(payload?.store_reopen_date || DEFAULT_STORE_REOPEN_DATE).trim().slice(0, 120) ||
+    DEFAULT_STORE_REOPEN_DATE;
 
   return {
     customDispatchWorkingDays: dispatchDays,
@@ -48,6 +55,8 @@ export const normalizeAvailabilityPayload = (payload, fallbackOverride = false) 
     customSlotsOverride: slotsOverride,
     customOrdersThisMonth: ordersThisMonth,
     remainingSlots,
+    storePaused,
+    storeReopenDate,
     isFallback: fallbackOverride,
   };
 };

@@ -448,15 +448,21 @@ test("custom product helpers, discount percentages, and store availability norma
   const defaults = getDefaultStoreSettings();
   assert.equal(defaults.customDispatchWorkingDays, 5);
   assert.equal(defaults.remainingSlots, 20);
+  assert.equal(defaults.storePaused, false);
+  assert.equal(defaults.storeReopenDate, "soon");
 
   const normalized = normalizeAvailabilityPayload({
     custom_dispatch_working_days: 7,
     custom_monthly_order_limit: 25,
     custom_orders_this_month: 6,
     custom_slots_override: null,
+    store_paused: true,
+    store_reopen_date: "December 25th",
   });
   assert.equal(normalized.customDispatchWorkingDays, 7);
   assert.equal(normalized.remainingSlots, 19);
+  assert.equal(normalized.storePaused, true);
+  assert.equal(normalized.storeReopenDate, "December 25th");
 
   const overridden = normalizeAvailabilityPayload({
     custom_dispatch_working_days: 10,

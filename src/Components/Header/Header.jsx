@@ -3,7 +3,7 @@ import { LuLogOut, LuMenu, LuSearch, LuShoppingBag, LuUser, LuX } from "react-ic
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import LOGO from "../../assets/puchi_logo_tran.svg";
 import { CART_UPDATED_EVENT, getCartItemCount } from "../../utils/cart";
-import { STORE_PAUSED } from "../../utils/siteStatus";
+import { useStoreSettings } from "../../utils/storeSettings";
 import { supabase } from "../../utils/supabase";
 import "./header.css";
 
@@ -20,6 +20,7 @@ function Header({ profile, user }) {
   const [openSearchInput, setOpenSearchInput] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [cartCount, setCartCount] = useState(0);
+  const { storePaused } = useStoreSettings();
   const searchInputRef = useRef(null);
   const firstName = profile?.first_name || user?.user_metadata?.first_name;
   const shopSearchQuery = location.pathname === "/shop"
@@ -29,7 +30,7 @@ function Header({ profile, user }) {
   const openSearch = openSearchInput || Boolean(shopSearchQuery);
 
   useEffect(() => {
-    if (STORE_PAUSED) return undefined;
+    if (storePaused) return undefined;
 
     let isCurrent = true;
 
@@ -81,7 +82,7 @@ function Header({ profile, user }) {
         supabase.removeChannel(channel);
       }
     };
-  }, [user?.id]);
+  }, [storePaused, user?.id]);
 
   useEffect(() => {
     if (openSearchInput) {
@@ -167,12 +168,12 @@ function Header({ profile, user }) {
 
   return (
     <>
-      <header className={`site-header ${openSearch ? "search-open" : ""} ${STORE_PAUSED ? "paused-header" : ""}`}>
+      <header className={`site-header ${openSearch ? "search-open" : ""} ${storePaused ? "paused-header" : ""}`}>
         <NavLink to="/" className="logo-link" aria-label="Puchi Puchi Home" onClick={closeMobileMenu}>
           <img className="logo" src={LOGO} alt="Puchi Puchi Logo" />
         </NavLink>
 
-        {!STORE_PAUSED && (
+        {!storePaused && (
           <button
             className="mobile-menu-btn"
             type="button"
@@ -184,8 +185,8 @@ function Header({ profile, user }) {
           </button>
         )}
 
-        <div className={`header-menu ${STORE_PAUSED ? "paused-menu" : ""} ${openMenu ? "open" : ""}`}>
-          {!STORE_PAUSED ? (
+        <div className={`header-menu ${storePaused ? "paused-menu" : ""} ${openMenu ? "open" : ""}`}>
+          {!storePaused ? (
             <nav className="header-links">
               <NavLink to="/" end className="nav-link" onClick={closeMobileMenu}>
                 Home
@@ -208,7 +209,7 @@ function Header({ profile, user }) {
           )}
 
           <div className="header-account">
-            {!STORE_PAUSED && (
+            {!storePaused && (
               <form className={`header-search ${openSearch ? "open" : ""}`} onSubmit={submitSearch}>
                 {openSearch && (
                   <input
@@ -283,7 +284,7 @@ function Header({ profile, user }) {
               </>
             )}
 
-            {!STORE_PAUSED && (
+            {!storePaused && (
               <NavLink
                 to="/cart"
                 className="header-icon-btn cart-btn"

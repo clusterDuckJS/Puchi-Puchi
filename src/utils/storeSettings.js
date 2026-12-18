@@ -1,8 +1,11 @@
+import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { withRequestTimeout } from "./request";
 import {
   DEFAULT_CUSTOM_DISPATCH_DAYS,
   DEFAULT_CUSTOM_MONTHLY_LIMIT,
+  DEFAULT_STORE_PAUSED,
+  DEFAULT_STORE_REOPEN_DATE,
   formatWorkingDaysLabel,
   getCurrentMonthLabel,
   getDefaultStoreSettings,
@@ -12,13 +15,16 @@ import {
 export {
   DEFAULT_CUSTOM_DISPATCH_DAYS,
   DEFAULT_CUSTOM_MONTHLY_LIMIT,
+  DEFAULT_STORE_PAUSED,
+  DEFAULT_STORE_REOPEN_DATE,
   formatWorkingDaysLabel,
   getCurrentMonthLabel,
   getDefaultStoreSettings,
   normalizeAvailabilityPayload,
 };
 
-const STORE_SETTINGS_CACHE_KEY = "puchi-store-settings-v1";
+export const STORE_SETTINGS_UPDATED_EVENT = "puchi-store-settings-updated";
+const STORE_SETTINGS_CACHE_KEY = "puchi-store-settings-v2";
 const STORE_SETTINGS_TTL_MS = 60 * 1000;
 
 let memoryEntry = null;
@@ -66,6 +72,12 @@ const writeCachedSettings = (data) => {
   }
 };
 
+export const notifyStoreSettingsUpdated = (data) => {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(STORE_SETTINGS_UPDATED_EVENT, { detail: data }));
+  }
+};
+
 export const invalidateStoreSettingsCache = () => {
   memoryEntry = null;
   if (typeof window !== "undefined") {
@@ -76,6 +88,8 @@ export const invalidateStoreSettingsCache = () => {
     }
   }
 };
+
+export const getInitialStoreSettingsSnapshot = () => readCachedSettings() || getDefaultStoreSettings();
 
 export const fetchStoreSettings = async ({ forceRefresh = false } = {}) => {
   if (!forceRefresh) {
@@ -102,7 +116,7 @@ export const fetchStoreSettings = async ({ forceRefresh = false } = {}) => {
       const { data: rowData, error: rowError } = await withRequestTimeout(
         supabase
           .from("store_settings")
-          .select("custom_dispatch_working_days, custom_monthly_order_limit, custom_slots_override")
+          .select("custom_dispatch_working_days, custom_monthly_order_limit, custom_slots_override, store_paused, store_reopen_date")
           .eq("id", "default")
           .maybeSingle(),
       );
@@ -124,23 +138,43 @@ export const fetchStoreSettings = async ({ forceRefresh = false } = {}) => {
   return inFlightPromise;
 };
 
-export const updateStoreSettings = async ({
-  customDispatchWorkingDays,
-  customMonthlyOrderLimit,
-  customSlotsOverride,
-}) => {
+export const updateStoreSettings = async (patch = {}) => {
+  const current = await fetchStoreSettings({ forceRefresh: false }).catch(() => getDefaultStoreSettings());
+
   const dispatchDays = Math.max(
     1,
-    Math.min(60, Math.round(Number(customDispatchWorkingDays) || DEFAULT_CUSTOM_DISPATCH_DAYS)),
+    Math.min(
+      60,
+      Math.round(
+        Number(patch.customDispatchWorkingDays ?? current.customDispatchWorkingDays) ||
+        DEFAULT_CUSTOM_DISPATCH_DAYS,
+      ),
+    ),
   );
   const monthlyLimit = Math.max(
     0,
-    Math.min(1000, Math.round(Number(customMonthlyOrderLimit ?? DEFAULT_CUSTOM_MONTHLY_LIMIT))),
+    Math.min(
+      1000,
+      Math.round(
+        Number(patch.customMonthlyOrderLimit ?? current.customMonthlyOrderLimit ?? DEFAULT_CUSTOM_MONTHLY_LIMIT),
+      ),
+    ),
   );
+  const rawOverride = patch.customSlotsOverride !== undefined
+    ? patch.customSlotsOverride
+    : current.customSlotsOverride;
   const overrideValue =
-    customSlotsOverride === null || customSlotsOverride === undefined || customSlotsOverride === ""
+    rawOverride === null || rawOverride === undefined || rawOverride === ""
       ? null
-      : Math.max(0, Math.min(1000, Math.round(Number(customSlotsOverride))));
+      : Math.max(0, Math.min(1000, Math.round(Number(rawOverride))));
+  const storePaused = patch.storePaused !== undefined
+    ? Boolean(patch.storePaused)
+    : Boolean(current.storePaused);
+  const rawReopenDate = patch.storeReopenDate !== undefined
+    ? patch.storeReopenDate
+    : current.storeReopenDate;
+  const storeReopenDate = String(rawReopenDate || DEFAULT_STORE_REOPEN_DATE).trim().slice(0, 120) ||
+    DEFAULT_STORE_REOPEN_DATE;
 
   const { error } = await withRequestTimeout(
     supabase
@@ -151,6 +185,8 @@ export const updateStoreSettings = async ({
           custom_dispatch_working_days: dispatchDays,
           custom_monthly_order_limit: monthlyLimit,
           custom_slots_override: overrideValue,
+          store_paused: storePaused,
+          store_reopen_date: storeReopenDate,
           updated_at: new Date().toISOString(),
         },
         { onConflict: "id" },
@@ -160,5 +196,41 @@ export const updateStoreSettings = async ({
   if (error) throw error;
 
   invalidateStoreSettingsCache();
-  return fetchStoreSettings({ forceRefresh: true });
+  const updated = await fetchStoreSettings({ forceRefresh: true });
+  notifyStoreSettingsUpdated(updated);
+  return updated;
+};
+
+export const useStoreSettings = () => {
+  const [settings, setSettings] = useState(getInitialStoreSettingsSnapshot);
+
+  useEffect(() => {
+    let active = true;
+
+    fetchStoreSettings()
+      .then((next) => {
+        if (active && next) setSettings(next);
+      })
+      .catch(() => {});
+
+    const handleUpdated = (event) => {
+      if (event?.detail) {
+        setSettings(event.detail);
+      } else {
+        fetchStoreSettings({ forceRefresh: true })
+          .then((next) => {
+            if (active && next) setSettings(next);
+          })
+          .catch(() => {});
+      }
+    };
+
+    window.addEventListener(STORE_SETTINGS_UPDATED_EVENT, handleUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(STORE_SETTINGS_UPDATED_EVENT, handleUpdated);
+    };
+  }, []);
+
+  return settings;
 };

@@ -3,7 +3,7 @@ import { NavLink, useSearchParams } from "react-router-dom"
 import { LuCircleAlert, LuCircleCheck, LuLoaderCircle, LuRefreshCw } from "react-icons/lu"
 import { notifyCartUpdated } from "../../utils/cart"
 import { isTimeoutError, withRequestTimeout } from "../../utils/request"
-import { STORE_PAUSED } from "../../utils/siteStatus"
+import { useStoreSettings } from "../../utils/storeSettings"
 import { supabase } from "../../utils/supabase"
 import { trackPurchase } from "../../utils/analytics"
 import "./payment-status.css"
@@ -31,6 +31,7 @@ const statusCopy = {
 
 function PaymentStatus() {
   const [searchParams] = useSearchParams()
+  const { storePaused } = useStoreSettings()
   const [loading, setLoading] = useState(true)
   const [result, setResult] = useState(null)
   const [errorMessage, setErrorMessage] = useState("")
@@ -160,8 +161,8 @@ function PaymentStatus() {
           {!loading && result?.order_status === "PAID" ? (
             <>
               <NavLink to="/profile">View My Orders</NavLink>
-              <NavLink to={STORE_PAUSED ? "/" : "/shop"}>
-                {STORE_PAUSED ? "Back to Home" : "Continue Shopping"}
+              <NavLink to={storePaused ? "/" : "/shop"}>
+                {storePaused ? "Back to Home" : "Continue Shopping"}
               </NavLink>
             </>
           ) : (
@@ -174,11 +175,11 @@ function PaymentStatus() {
                   <LuRefreshCw /> Check Again
                 </button>
               )}
-              <NavLink to={STORE_PAUSED ? "/" : "/shop"}>
-                {STORE_PAUSED ? "Back to Home" : "Continue Shopping"}
+              <NavLink to={storePaused ? "/" : "/shop"}>
+                {storePaused ? "Back to Home" : "Continue Shopping"}
               </NavLink>
-              <NavLink to={STORE_PAUSED ? "/profile" : "/cart"}>
-                {STORE_PAUSED ? "My Profile" : "Back to Cart"}
+              <NavLink to={storePaused ? "/profile" : "/cart"}>
+                {storePaused ? "My Profile" : "Back to Cart"}
               </NavLink>
             </>
           )}

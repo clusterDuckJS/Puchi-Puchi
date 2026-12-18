@@ -33,7 +33,7 @@ import {
 } from "../../utils/orders";
 import { isTimeoutError, withRequestTimeout } from "../../utils/request";
 import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomReferenceLink";
-import { STORE_PAUSED } from "../../utils/siteStatus";
+import { useStoreSettings } from "../../utils/storeSettings";
 import { supabase } from "../../utils/supabase";
 import { fetchWishlistProducts, toggleWishlistProduct, WISHLIST_UPDATED_EVENT } from "../../utils/wishlist";
 import "./profile.css";
@@ -135,6 +135,8 @@ function OrderTimelineMeta({ order }) {
 }
 
 function OrdersTab({ orders, loading, error }) {
+  const { storePaused } = useStoreSettings();
+
   if (loading) {
     return <p className="profile-state-card">Loading your orders...</p>;
   }
@@ -149,8 +151,8 @@ function OrdersTab({ orders, loading, error }) {
         <LuBox />
         <h3>No orders yet</h3>
         <p>Your handmade chibi orders will appear here once checkout is complete.</p>
-        <NavLink to={STORE_PAUSED ? "/" : "/shop"}>
-          {STORE_PAUSED ? "Back to Home" : "Shop Figurines"}
+        <NavLink to={storePaused ? "/" : "/shop"}>
+          {storePaused ? "Back to Home" : "Shop Figurines"}
         </NavLink>
       </div>
     );
@@ -442,6 +444,7 @@ function AddressesTab({
 
 function Profile({ user, profile, onProfileUpdated }) {
   const navigate = useNavigate();
+  const { storePaused } = useStoreSettings();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
   const initialTab = PROFILE_TABS.some((tab) => tab.key === requestedTab) ? requestedTab : "orders";
@@ -995,8 +998,8 @@ function Profile({ user, profile, onProfileUpdated }) {
                     <LuHeart />
                     <h3>No saved figurines yet</h3>
                     <p>Tap the heart on any product page to save your favorites here.</p>
-                    <NavLink to={STORE_PAUSED ? "/" : "/shop"}>
-                      {STORE_PAUSED ? "Back to Home" : "Browse Shop"}
+                    <NavLink to={storePaused ? "/" : "/shop"}>
+                      {storePaused ? "Back to Home" : "Browse Shop"}
                     </NavLink>
                   </div>
                 )}
@@ -1023,7 +1026,7 @@ function Profile({ user, profile, onProfileUpdated }) {
                                 : formatCartPrice(minPrice)}
                             </strong>
                             <div className="profile-wishlist-actions">
-                              {!STORE_PAUSED && (
+                              {!storePaused && (
                                 <NavLink to={`/product/${product.slug || product.id}`}>
                                   View Details
                                 </NavLink>

@@ -9,6 +9,8 @@ import {
   LuPackage,
   LuPanelLeftClose,
   LuPanelLeftOpen,
+  LuPause,
+  LuPlay,
   LuShoppingBag,
   LuStar,
   LuUserRound,
@@ -16,7 +18,7 @@ import {
 } from "react-icons/lu";
 import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
-import { STORE_PAUSED } from "../../utils/siteStatus";
+import { updateStoreSettings, useStoreSettings } from "../../utils/storeSettings";
 import { supabase } from "../../utils/supabase";
 import { getGaInstrumentationStatus } from "./gaClient";
 import AdminReviewsPage from "./AdminReviewsPage";
@@ -59,7 +61,31 @@ function Admin() {
   const navigate = useNavigate();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isTogglingStorePause, setIsTogglingStorePause] = useState(false);
+  const storeSettings = useStoreSettings();
+  const isStorePaused = Boolean(storeSettings.storePaused);
   const gaStatus = getGaInstrumentationStatus();
+
+  const handleToggleStorePause = async () => {
+    if (isTogglingStorePause) return;
+
+    const nextPaused = !isStorePaused;
+    if (nextPaused) {
+      const confirmed = window.confirm(
+        "Pause the storefront? Visitors will see the store paused screen instead of shopping and checkout.",
+      );
+      if (!confirmed) return;
+    }
+
+    setIsTogglingStorePause(true);
+    try {
+      await updateStoreSettings({ storePaused: nextPaused });
+    } catch (error) {
+      console.error("Store pause toggle error:", error);
+    } finally {
+      setIsTogglingStorePause(false);
+    }
+  };
 
   const handleLogout = async () => {
     const { error } = await supabase.auth.signOut();
@@ -134,15 +160,32 @@ function Admin() {
 
         <div className="admin-sidebar-footer">
           <div className="admin-status-pills">
-            <span className={`admin-env-pill ${STORE_PAUSED ? "is-warn" : "is-live"}`}>
+            <span className={`admin-env-pill ${isStorePaused ? "is-warn" : "is-live"}`}>
               <i aria-hidden="true" />
-              <span>{STORE_PAUSED ? "Store paused" : "Store live"}</span>
+              <span>{isStorePaused ? "Store paused" : "Store live"}</span>
             </span>
             <span className={`admin-env-pill ${gaStatus.isValid ? "is-ga" : "is-muted"}`}>
               <i aria-hidden="true" />
               <span>{gaStatus.isValid ? gaStatus.measurementId : "No GA tag"}</span>
             </span>
           </div>
+
+          <button
+            type="button"
+            className={`admin-store-pause-btn ${isStorePaused ? "is-paused" : ""}`}
+            onClick={handleToggleStorePause}
+            disabled={isTogglingStorePause}
+            title={isStorePaused ? "Reopen storefront to shoppers" : "Pause storefront and checkout"}
+          >
+            {isStorePaused ? <LuPlay aria-hidden="true" /> : <LuPause aria-hidden="true" />}
+            <span>
+              {isTogglingStorePause
+                ? "Updating..."
+                : isStorePaused
+                  ? "Unpause Store"
+                  : "Pause Store"}
+            </span>
+          </button>
 
           <a
             className="admin-storefront-link"

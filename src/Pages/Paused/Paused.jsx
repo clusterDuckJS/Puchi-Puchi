@@ -1,10 +1,13 @@
 import { LuArrowRight, LuCalendarHeart, LuUser } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import LOGO from "../../assets/puchi_logo_tran.svg";
-import { STORE_REOPEN_DATE } from "../../utils/siteStatus";
+import { useStoreSettings } from "../../utils/storeSettings";
 import "./paused.css";
 
 function Paused() {
+  const { storeReopenDate } = useStoreSettings();
+  const hasSpecificDate = Boolean(storeReopenDate && storeReopenDate.toLowerCase() !== "soon");
+
   return (
     <main className="paused-page">
       <div className="paused-bg-mark" aria-hidden="true">
@@ -17,7 +20,11 @@ function Paused() {
 
         <div className="paused-date-badge">
           <LuCalendarHeart aria-hidden="true" />
-          <span>We’ll be back and taking orders on {STORE_REOPEN_DATE}!</span>
+          <span>
+            {hasSpecificDate
+              ? `We’ll be back and taking orders on ${storeReopenDate}!`
+              : "We’ll be back and taking orders soon!"}
+          </span>
         </div>
 
         <h1 className="bold-800">Our tiny workshop is bursting with love! 🧸✨</h1>

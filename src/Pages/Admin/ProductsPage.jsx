@@ -11,7 +11,9 @@ import {
   LuLayoutGrid,
   LuList,
   LuPackage,
+  LuPause,
   LuPenLine,
+  LuPlay,
   LuPlus,
   LuRotateCcw,
   LuSparkles,
@@ -33,10 +35,12 @@ import { sanitizeRichText, stripRichText } from "../../utils/richText";
 import {
   DEFAULT_CUSTOM_DISPATCH_DAYS,
   DEFAULT_CUSTOM_MONTHLY_LIMIT,
+  DEFAULT_STORE_REOPEN_DATE,
   fetchStoreSettings,
   formatWorkingDaysLabel,
   getCurrentMonthLabel,
   getDefaultStoreSettings,
+  STORE_SETTINGS_UPDATED_EVENT,
   updateStoreSettings,
 } from "../../utils/storeSettings";
 import { supabase } from "../../utils/supabase";
@@ -108,6 +112,7 @@ function StudioCapacityPanel({
   const dispatchInputId = useId();
   const capacityInputId = useId();
   const overrideInputId = useId();
+  const reopenDateInputId = useId();
 
   const remoteDispatchDays = String(settings.customDispatchWorkingDays ?? DEFAULT_CUSTOM_DISPATCH_DAYS);
   const remoteMonthlyLimit = String(settings.customMonthlyOrderLimit ?? DEFAULT_CUSTOM_MONTHLY_LIMIT);
@@ -115,6 +120,7 @@ function StudioCapacityPanel({
   const remoteSlotsOverride = remoteUseOverride
     ? String(settings.customSlotsOverride)
     : String(settings.remainingSlots ?? 0);
+  const remoteReopenDate = settings.storeReopenDate || DEFAULT_STORE_REOPEN_DATE;
 
   const [draft, setDraft] = useState({
     dirty: false,
@@ -122,12 +128,15 @@ function StudioCapacityPanel({
     monthlyLimit: remoteMonthlyLimit,
     useOverride: remoteUseOverride,
     slotsOverride: remoteSlotsOverride,
+    reopenDate: remoteReopenDate,
   });
 
   const dispatchDays = draft.dirty ? draft.dispatchDays : remoteDispatchDays;
   const monthlyLimit = draft.dirty ? draft.monthlyLimit : remoteMonthlyLimit;
   const useOverride = draft.dirty ? draft.useOverride : remoteUseOverride;
   const slotsOverride = draft.dirty ? draft.slotsOverride : remoteSlotsOverride;
+  const reopenDate = draft.dirty ? draft.reopenDate : remoteReopenDate;
+  const isStorePaused = Boolean(settings.storePaused);
 
   const updateDraft = (patch) => {
     setDraft((current) => ({
@@ -136,6 +145,7 @@ function StudioCapacityPanel({
       monthlyLimit: current.dirty ? current.monthlyLimit : remoteMonthlyLimit,
       useOverride: current.dirty ? current.useOverride : remoteUseOverride,
       slotsOverride: current.dirty ? current.slotsOverride : remoteSlotsOverride,
+      reopenDate: current.dirty ? current.reopenDate : remoteReopenDate,
       ...patch,
     }));
   };
@@ -156,6 +166,8 @@ function StudioCapacityPanel({
       customDispatchWorkingDays: parsedDispatch,
       customMonthlyOrderLimit: parsedLimit,
       customSlotsOverride: parsedOverride,
+      storePaused: isStorePaused,
+      storeReopenDate: reopenDate,
     });
 
     if (ok) {
@@ -165,8 +177,27 @@ function StudioCapacityPanel({
         monthlyLimit: String(parsedLimit),
         useOverride,
         slotsOverride: parsedOverride !== null ? String(parsedOverride) : String(previewRemaining),
+        reopenDate,
       });
     }
+  };
+
+  const handleQuickPauseToggle = async () => {
+    const nextPaused = !isStorePaused;
+    if (nextPaused) {
+      const confirmed = window.confirm(
+        "Pause the storefront? Visitors will see the paused workshop notice and checkout will be blocked until you unpause.",
+      );
+      if (!confirmed) return;
+    }
+
+    await onSave({
+      customDispatchWorkingDays: parsedDispatch,
+      customMonthlyOrderLimit: parsedLimit,
+      customSlotsOverride: parsedOverride,
+      storePaused: nextPaused,
+      storeReopenDate: reopenDate,
+    });
   };
 
   return (
@@ -177,14 +208,18 @@ function StudioCapacityPanel({
             <LuSparkles />
           </span>
           <div>
-            <h2>Custom Orders · Dispatch &amp; Monthly Capacity</h2>
+            <h2>Studio Status, Dispatch &amp; Monthly Capacity</h2>
             <p>
-              Made-on-order products show monthly order slots and this live dispatch timeline instead of a stock count.
+              Control whether the storefront is accepting orders, custom dispatch timing, and monthly custom order slots.
             </p>
           </div>
         </div>
 
         <div className="admin-studio-live-pills">
+          <span className={`admin-studio-pill ${isStorePaused ? "is-paused" : "is-open"}`}>
+            <i className="admin-studio-dot" aria-hidden="true" />
+            <span>{isStorePaused ? "Store Paused" : "Store Live"}</span>
+          </span>
           <span className="admin-studio-pill">
             <LuClock3 aria-hidden="true" />
             <span>Dispatch: {formatWorkingDaysLabel(parsedDispatch)}</span>
@@ -199,6 +234,39 @@ function StudioCapacityPanel({
       </div>
 
       <form className="admin-studio-capacity-form" onSubmit={handleSubmit}>
+        <div className={`admin-studio-field-group admin-studio-store-status-card ${isStorePaused ? "is-paused" : ""}`}>
+          <div className="admin-studio-store-status-head">
+            <div>
+              <label>Storefront Availability</label>
+              <small>
+                {isStorePaused
+                  ? "Shoppers currently see the paused workshop page. Existing customers can still view orders in Profile."
+                  : "Storefront, product pages, cart, and checkout are live for shoppers."}
+              </small>
+            </div>
+            <button
+              type="button"
+              className={`admin-store-pause-toggle-btn ${isStorePaused ? "is-resume" : "is-pause"}`}
+              onClick={handleQuickPauseToggle}
+              disabled={saving}
+            >
+              {isStorePaused ? <LuPlay aria-hidden="true" /> : <LuPause aria-hidden="true" />}
+              <span>{isStorePaused ? "Unpause Store (Go Live)" : "Pause Store"}</span>
+            </button>
+          </div>
+
+          <div className="admin-studio-reopen-row">
+            <label htmlFor={reopenDateInputId}>Reopen message / date (shown when paused)</label>
+            <input
+              id={reopenDateInputId}
+              type="text"
+              maxLength={120}
+              value={reopenDate}
+              onChange={(event) => updateDraft({ reopenDate: event.target.value })}
+              placeholder="e.g. December 25th or soon"
+            />
+          </div>
+        </div>
         <div className="admin-studio-field-group">
           <label htmlFor={dispatchInputId}>
             Custom Dispatch Time (Working Days)
@@ -989,6 +1057,16 @@ function ProductsPage() {
     const timer = window.setTimeout(fetchProducts, 0);
     return () => window.clearTimeout(timer);
   }, [fetchProducts]);
+
+  useEffect(() => {
+    const handleSettingsUpdate = (event) => {
+      if (event?.detail) {
+        setStoreSettings(event.detail);
+      }
+    };
+    window.addEventListener(STORE_SETTINGS_UPDATED_EVENT, handleSettingsUpdate);
+    return () => window.removeEventListener(STORE_SETTINGS_UPDATED_EVENT, handleSettingsUpdate);
+  }, []);
 
   const handleSaveStudioSettings = async (nextValues) => {
     setSavingSettings(true);
