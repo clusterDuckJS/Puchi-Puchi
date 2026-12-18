@@ -1,6 +1,7 @@
 import { CUSTOM_UPLOADS_BUCKET, extractCustomUploadPath } from "./customUploads"
 import { convertImageToWebp } from "./images"
-import { parseListField } from "./products"
+import { isCustomProduct, parseListField } from "./products"
+import { fetchStoreSettings } from "./storeSettings"
 import { supabase } from "./supabase"
 
 export const CART_UPDATED_EVENT = "puchi-cart-updated"
@@ -102,10 +103,18 @@ export const recalculateOrderTotal = async (orderId) => {
   return total
 }
 
-const getVariantStock = async (variantId) => {
+const getVariantAvailabilityInfo = async (variantId) => {
   const { data, error } = await supabase
     .from("product_variants")
-    .select("stock, is_active")
+    .select(`
+      stock,
+      is_active,
+      products (
+        is_custom,
+        category,
+        categories
+      )
+    `)
     .eq("id", variantId)
     .single()
 
@@ -115,7 +124,12 @@ const getVariantStock = async (variantId) => {
     throw new Error("Please choose an available product variant.")
   }
 
-  return Math.max(0, Number(data.stock) || 0)
+  const product = Array.isArray(data.products) ? data.products[0] : data.products
+
+  return {
+    isCustom: isCustomProduct(product),
+    stock: Math.max(0, Number(data.stock) || 0),
+  }
 }
 
 const getOrderVariantQuantity = async ({ orderId, variantId, exceptItemId = null }) => {
@@ -137,7 +151,25 @@ const getOrderVariantQuantity = async ({ orderId, variantId, exceptItemId = null
 }
 
 const assertVariantStockAvailable = async ({ orderId, variantId, quantity, exceptItemId = null }) => {
-  const stock = await getVariantStock(variantId)
+  const { isCustom, stock } = await getVariantAvailabilityInfo(variantId)
+
+  if (isCustom) {
+    const settings = await fetchStoreSettings({ forceRefresh: true })
+    const remainingSlots = Math.max(0, Number(settings?.remainingSlots ?? 0))
+
+    if (remainingSlots <= 0) {
+      throw new Error("Custom order slots are full for this month.")
+    }
+
+    const nextQuantity = Math.max(0, Number(quantity) || 0)
+    if (nextQuantity > remainingSlots) {
+      throw new Error(
+        `We can accommodate ${remainingSlots} more custom ${remainingSlots === 1 ? "order" : "orders"} this month.`,
+      )
+    }
+
+    return
+  }
 
   if (stock <= 0) {
     throw new Error("This variant is out of stock.")

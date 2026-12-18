@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import ProductCard from '../../Components/ProductCard/ProductCard'
 import { fetchActiveProducts } from '../../utils/catalogCache'
-import { getLowestVariantPrice, parseListField } from '../../utils/products'
+import { getLowestVariantPrice, isProductAvailable, parseListField } from '../../utils/products'
 import { isTimeoutError } from '../../utils/request'
 import { stripRichText } from '../../utils/richText'
+import { fetchStoreSettings, getDefaultStoreSettings } from '../../utils/storeSettings'
 import { buildGaItem, trackSearch, trackViewItemList } from '../../utils/analytics'
 import './shop.css'
 
@@ -25,9 +26,6 @@ const formatCategory = (category) => {
     .join(' ')
 }
 
-const isProductInStock = (product) => (product.product_variants || [])
-  .some((variant) => variant.is_active !== false && Number(variant.stock || 0) > 0)
-
 function Shop() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -36,6 +34,7 @@ function Shop() {
   const sortOrder = searchParams.get('sort') || 'newest'
   const inStockOnly = searchParams.get('inStock') === '1'
   const [products, setProducts] = useState([])
+  const [storeSettings, setStoreSettings] = useState(getDefaultStoreSettings)
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
@@ -50,9 +49,13 @@ function Shop() {
       setErrorMessage('')
 
       try {
-        const data = await fetchActiveProducts()
+        const [data, settings] = await Promise.all([
+          fetchActiveProducts(),
+          fetchStoreSettings().catch(() => getDefaultStoreSettings()),
+        ])
         if (!isCurrent) return
         setProducts(data || [])
+        if (settings) setStoreSettings(settings)
       } catch (error) {
         if (isCurrent) {
           console.error('Shop products error:', error)
@@ -119,7 +122,7 @@ function Shop() {
       )
 
       if (!matchesCategory) return false
-      if (inStockOnly && !isProductInStock(product)) return false
+      if (inStockOnly && !isProductAvailable(product, storeSettings)) return false
       if (!normalizedSearchTerm) return true
 
       const searchableText = [
@@ -145,7 +148,7 @@ function Shop() {
     }
 
     return filtered
-  }, [products, selectedCategory, searchTerm, inStockOnly, sortOrder])
+  }, [products, selectedCategory, searchTerm, inStockOnly, sortOrder, storeSettings])
 
   const visibleProducts = filteredProducts.slice(0, visibleCount)
   const hasMoreProducts = visibleProducts.length < filteredProducts.length

@@ -1,15 +1,50 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import './product-details.css'
 import { NavLink, useNavigate, useParams } from 'react-router-dom'
-import { LuArrowLeft, LuHeart, LuImagePlus, LuMinus, LuPlus, LuSend, LuShoppingBag, LuStar, LuX } from 'react-icons/lu'
+import {
+  LuArrowLeft,
+  LuCalendarCheck,
+  LuClock3,
+  LuHeart,
+  LuImagePlus,
+  LuMinus,
+  LuPackageCheck,
+  LuPlus,
+  LuSend,
+  LuShieldCheck,
+  LuShoppingBag,
+  LuSparkles,
+  LuStar,
+  LuX,
+} from 'react-icons/lu'
 import { supabase } from '../../utils/supabase'
 import ProductCard from '../../Components/ProductCard/ProductCard'
-import { addItemToCart, CUSTOM_BASE_FEE, deleteCustomOrderImage, formatCartPrice, getCurrentUserId, GIFT_BOX_FEE, uploadCustomOrderImage } from '../../utils/cart'
+import {
+  addItemToCart,
+  CUSTOM_BASE_FEE,
+  deleteCustomOrderImage,
+  formatCartPrice,
+  getCurrentUserId,
+  GIFT_BOX_FEE,
+  uploadCustomOrderImage,
+} from '../../utils/cart'
 import { fetchActiveProducts, fetchProductDetailsByKey } from '../../utils/catalogCache'
-import { getLowestPricedVariant, parseListField, PRODUCT_PLACEHOLDER_IMAGE } from '../../utils/products'
+import {
+  getLowestPricedVariant,
+  getVariantDiscountPercent,
+  isCustomProduct,
+  parseListField,
+  PRODUCT_PLACEHOLDER_IMAGE,
+} from '../../utils/products'
 import { isTimeoutError, withRequestTimeout } from '../../utils/request'
 import { sanitizeRichText } from '../../utils/richText'
 import { deleteReviewImage, uploadReviewImage } from '../../utils/reviews'
+import {
+  fetchStoreSettings,
+  formatWorkingDaysLabel,
+  getCurrentMonthLabel,
+  getDefaultStoreSettings,
+} from '../../utils/storeSettings'
 import { isProductWishlisted, toggleWishlistProduct } from '../../utils/wishlist'
 import { trackAddToCart, trackAddToWishlist, trackViewItem } from '../../utils/analytics'
 
@@ -71,8 +106,9 @@ const StarRating = ({ rating }) => (
   </div>
 )
 
-function ProductReviews({ productId, productName }) {
+function ProductReviews({ productId, productName, onStatsChange }) {
   const reviewImageInputRef = useRef(null)
+  const formHeadingId = useId()
   const [reviews, setReviews] = useState([])
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState("")
@@ -104,7 +140,14 @@ function ProductReviews({ productId, productName }) {
           .order("created_at", { ascending: false }))
 
         if (error) throw error
-        if (isCurrent) setReviews(data || [])
+        if (isCurrent) {
+          const list = data || []
+          setReviews(list)
+          const avg = list.length
+            ? list.reduce((total, review) => total + Number(review.rating || 0), 0) / list.length
+            : 0
+          onStatsChange?.({ count: list.length, average: avg })
+        }
       } catch (error) {
         if (isCurrent) {
           console.error("Product reviews load error:", error)
@@ -119,7 +162,7 @@ function ProductReviews({ productId, productName }) {
 
     fetchReviews()
     return () => { isCurrent = false }
-  }, [productId])
+  }, [productId, onStatsChange])
 
   const averageRating = reviews.length
     ? reviews.reduce((total, review) => total + Number(review.rating || 0), 0) / reviews.length
@@ -225,7 +268,7 @@ function ProductReviews({ productId, productName }) {
   }
 
   return (
-    <section className="product-reviews" aria-label={`${productName} reviews`}>
+    <section id="product-reviews" className="product-reviews" aria-label={`${productName} reviews`}>
       <div className="product-reviews-heading">
         <div>
           <small>Customer reviews</small>
@@ -254,7 +297,14 @@ function ProductReviews({ productId, productName }) {
               </header>
               <StarRating rating={review.rating} />
               <p>{review.review_text}</p>
-              {review.review_image_url && <img className="product-review-image" src={review.review_image_url} alt={`Photo shared by ${review.reviewer_first_name}`} loading="lazy" />}
+              {review.review_image_url && (
+                <img
+                  className="product-review-image"
+                  src={review.review_image_url}
+                  alt={`Photo shared by ${review.reviewer_first_name}`}
+                  loading="lazy"
+                />
+              )}
               {review.admin_reply_text && (
                 <aside className="product-review-reply">
                   <strong>Puchi Puchi</strong>
@@ -266,13 +316,55 @@ function ProductReviews({ productId, productName }) {
         </div>
       )}
 
-      <form className="product-review-form" onSubmit={submitReview}>
-        <h3>Leave a review</h3>
+      <form className="product-review-form" aria-labelledby={formHeadingId} onSubmit={submitReview}>
+        <h3 id={formHeadingId}>Leave a review</h3>
         <div className="product-review-form-grid">
-          <label>First name<input type="text" value={form.reviewer_first_name} onChange={(event) => handleFormChange("reviewer_first_name", event.target.value.slice(0, 40))} maxLength={40} required /></label>
-          <label>Place<input type="text" value={form.place} onChange={(event) => handleFormChange("place", event.target.value.slice(0, 80))} maxLength={80} required /></label>
-          <label>Rating<select value={form.rating} onChange={(event) => handleFormChange("rating", event.target.value)}>{[5, 4, 3, 2, 1].map((rating) => <option value={rating} key={rating}>{rating} star{rating === 1 ? "" : "s"}</option>)}</select></label>
-          <label className="product-review-form-wide">Review<textarea value={form.review_text} onChange={(event) => handleFormChange("review_text", event.target.value.slice(0, 1000))} maxLength={1000} rows={5} required /></label>
+          <label>
+            First name
+            <input
+              type="text"
+              name="reviewer_first_name"
+              autoComplete="given-name"
+              value={form.reviewer_first_name}
+              onChange={(event) => handleFormChange("reviewer_first_name", event.target.value.slice(0, 40))}
+              maxLength={40}
+              required
+            />
+          </label>
+          <label>
+            Place
+            <input
+              type="text"
+              name="place"
+              value={form.place}
+              onChange={(event) => handleFormChange("place", event.target.value.slice(0, 80))}
+              maxLength={80}
+              required
+            />
+          </label>
+          <label>
+            Rating
+            <select
+              name="rating"
+              value={form.rating}
+              onChange={(event) => handleFormChange("rating", event.target.value)}
+            >
+              {[5, 4, 3, 2, 1].map((rating) => (
+                <option value={rating} key={rating}>{rating} star{rating === 1 ? "" : "s"}</option>
+              ))}
+            </select>
+          </label>
+          <label className="product-review-form-wide">
+            Review
+            <textarea
+              name="review_text"
+              value={form.review_text}
+              onChange={(event) => handleFormChange("review_text", event.target.value.slice(0, 1000))}
+              maxLength={1000}
+              rows={5}
+              required
+            />
+          </label>
           <label className="product-review-form-wide product-review-image-upload">
             Add a photo (optional)
             <input ref={reviewImageInputRef} type="file" accept="image/*" onChange={handleReviewImageChange} />
@@ -286,9 +378,11 @@ function ProductReviews({ productId, productName }) {
             </div>
           )}
         </div>
-        {formError && <p className="product-review-message error">{formError}</p>}
-        {formStatus && <p className="product-review-message">{formStatus}</p>}
-        <button type="submit" className="primary product-review-submit" disabled={isSubmitting}><LuSend /> {isSubmitting ? "Submitting..." : "Submit Review"}</button>
+        {formError && <p className="product-review-message error" role="alert">{formError}</p>}
+        {formStatus && <p className="product-review-message" role="status">{formStatus}</p>}
+        <button type="submit" className="primary product-review-submit" disabled={isSubmitting}>
+          <LuSend /> {isSubmitting ? "Submitting..." : "Submit Review"}
+        </button>
       </form>
     </section>
   )
@@ -298,8 +392,15 @@ function ProductDetails() {
   const { productKey } = useParams()
   const navigate = useNavigate()
   const customImageInputRef = useRef(null)
+  const whatsAppInputRef = useRef(null)
+  const customBaseTextInputRef = useRef(null)
+  const whatsAppId = useId()
+  const baseTextId = useId()
+  const customImageId = useId()
   const [product, setProduct] = useState(null)
   const [relatedProducts, setRelatedProducts] = useState([])
+  const [storeSettings, setStoreSettings] = useState(getDefaultStoreSettings)
+  const [reviewStats, setReviewStats] = useState({ count: 0, average: 0 })
   const [quantity, setQuantity] = useState(1)
   const [selectedVariantId, setSelectedVariantId] = useState(null)
   const [selectedImageIndex, setSelectedImageIndex] = useState(0)
@@ -308,6 +409,7 @@ function ProductDetails() {
   const [isAddingToCart, setIsAddingToCart] = useState(false)
   const [cartMessage, setCartMessage] = useState("")
   const [cartError, setCartError] = useState("")
+  const [invalidField, setInvalidField] = useState("")
   const [customImageFile, setCustomImageFile] = useState(null)
   const [customImagePreview, setCustomImagePreview] = useState("")
   const [whatsAppNumber, setWhatsAppNumber] = useState("")
@@ -322,7 +424,7 @@ function ProductDetails() {
   useEffect(() => {
     let isCurrent = true
 
-    const fetchProduct = async () => {
+    const fetchProductAndSettings = async () => {
       if (!productKey) {
         setProduct(false)
         setLoading(false)
@@ -334,12 +436,16 @@ function ProductDetails() {
       setProductError("")
 
       try {
-        const data = await fetchProductDetailsByKey(productKey, {
-          isUuid: UUID_PATTERN.test(productKey),
-        })
+        const [data, settings] = await Promise.all([
+          fetchProductDetailsByKey(productKey, {
+            isUuid: UUID_PATTERN.test(productKey),
+          }),
+          fetchStoreSettings().catch(() => getDefaultStoreSettings()),
+        ])
 
         if (!isCurrent) return
         setProduct(data)
+        if (settings) setStoreSettings(settings)
       } catch (error) {
         if (isCurrent) {
           console.error(error)
@@ -355,7 +461,7 @@ function ProductDetails() {
       }
     }
 
-    fetchProduct()
+    fetchProductAndSettings()
 
     return () => {
       isCurrent = false
@@ -397,6 +503,9 @@ function ProductDetails() {
     setCustomNameOption(savedDraft?.customNameOption || "none")
     setCustomBaseText(savedDraft?.customBaseText || "")
     setIncludeProductBox(Boolean(savedDraft?.includeProductBox))
+    setCartError("")
+    setCartMessage("")
+    setInvalidField("")
 
     if (product?.id && trackedViewProductIdRef.current !== product.id) {
       trackedViewProductIdRef.current = product.id
@@ -479,7 +588,16 @@ function ProductDetails() {
   if (loading) {
     return (
       <section className="product-details-section">
-        <p className="product-status">Loading...</p>
+        <div className="product-detail-skeleton">
+          <div className="product-skeleton-visual" />
+          <div className="product-skeleton-info">
+            <span className="sk-pill" />
+            <span className="sk-title" />
+            <span className="sk-price" />
+            <span className="sk-box" />
+            <span className="sk-btn" />
+          </div>
+        </div>
       </section>
     )
   }
@@ -498,7 +616,11 @@ function ProductDetails() {
   const variants = (product.product_variants || []).filter((item) => item.is_active !== false)
   const defaultVariant = getLowestPricedVariant(variants) || getLowestPricedVariant(product.product_variants || [])
   const variant = variants.find((item) => item.id === selectedVariantId) || defaultVariant
-  const price = variant?.discount_price || variant?.price || 0
+  const regularPrice = Number(variant?.price || 0)
+  const discountPrice = Number(variant?.discount_price || 0)
+  const hasDiscount = discountPrice > 0 && regularPrice > 0 && discountPrice < regularPrice
+  const discountPercent = getVariantDiscountPercent(variant)
+  const price = hasDiscount ? discountPrice : regularPrice
   const canAddName = product.allow_custom_name === true
   const canAddNamePlate = product.allow_name_plate === true
   const canAddProductBox = product.allow_product_box === true
@@ -509,19 +631,30 @@ function ProductDetails() {
       ? "name"
       : "none"
   const customNameFee = selectedNameOption === "name_plate" ? CUSTOM_BASE_FEE : 0
-  const displayPrice = price + customNameFee + (includeProductBox ? GIFT_BOX_FEE : 0)
-  const formattedPrice = formatCartPrice(displayPrice)
+  const productBoxFee = includeProductBox ? GIFT_BOX_FEE : 0
+  const unitDisplayPrice = price + customNameFee + productBoxFee
+  const totalDisplayPrice = unitDisplayPrice * quantity
+  const formattedPrice = formatCartPrice(unitDisplayPrice)
+  const formattedRegularPrice = formatCartPrice(regularPrice + customNameFee + productBoxFee)
   const variantImages = parseListField(variant?.image_urls || variant?.image_url)
   const image = variantImages[selectedImageIndex] || variantImages[0] || PRODUCT_PLACEHOLDER_IMAGE
   const categories = parseListField(product.categories || product.category)
-  const categoryLabel = categories.join(", ")
   const descriptionHtml = sanitizeRichText(product.description)
-  const stockCount = Number(variant?.stock ?? 0)
-  const hasStock = stockCount > 0
-  const canAddToCart = Boolean(variant?.id) && hasStock && !isAddingToCart
-  const isMadeJustForYou = product.is_custom === true || categories.some((category) => (
-    category.toLowerCase().replace(/[^a-z0-9]/g, "").includes("madejustforyou")
-  ))
+  const isMadeJustForYou = isCustomProduct(product)
+
+  const stockCount = Math.max(0, Number(variant?.stock ?? 0))
+  const remainingMonthlySlots = Math.max(0, Number(storeSettings?.remainingSlots ?? 0))
+  const monthlyLimit = Math.max(0, Number(storeSettings?.customMonthlyOrderLimit ?? 20))
+  const dispatchWorkingDays = Math.max(1, Number(storeSettings?.customDispatchWorkingDays ?? 5))
+  const hasCustomOverride = storeSettings?.customSlotsOverride !== null && storeSettings?.customSlotsOverride !== undefined
+  const currentMonthLabel = getCurrentMonthLabel()
+
+  const maxOrderQuantity = isMadeJustForYou ? remainingMonthlySlots : stockCount
+  const isAvailable = isMadeJustForYou ? remainingMonthlySlots > 0 : stockCount > 0
+  const canAddToCart = Boolean(variant?.id) && isAvailable && !isAddingToCart
+  const capacityRatio = monthlyLimit > 0
+    ? Math.max(0, Math.min(100, Math.round((remainingMonthlySlots / monthlyLimit) * 100)))
+    : (remainingMonthlySlots > 0 ? 100 : 0)
 
   const handleToggleWishlist = async () => {
     if (!product?.id || isTogglingWishlist) return
@@ -535,7 +668,7 @@ function ProductDetails() {
 
       if (!userId) {
         writeProductDraft(product.id, {
-          selectedVariantId: variant.id,
+          selectedVariantId: variant?.id,
           quantity,
           whatsAppNumber,
           customNameOption,
@@ -553,7 +686,7 @@ function ProductDetails() {
         trackAddToWishlist({
           product,
           variant,
-          pricePaise: displayPrice,
+          pricePaise: unitDisplayPrice,
         })
       }
     } catch (error) {
@@ -567,35 +700,50 @@ function ProductDetails() {
   const handleAddToCart = async () => {
     setCartMessage("")
     setCartError("")
+    setInvalidField("")
 
     if (!variant?.id) {
       setCartError("Please choose an available variant.")
       return
     }
 
-    if (!hasStock) {
-      setCartError("This variant is out of stock.")
+    if (!isAvailable) {
+      setCartError(
+        isMadeJustForYou
+          ? `All custom order slots for ${currentMonthLabel} are currently full.`
+          : "This variant is out of stock.",
+      )
       return
     }
 
-    if (quantity > stockCount) {
-      setCartError(`Only ${stockCount} ${stockCount === 1 ? "item is" : "items are"} available.`)
+    if (quantity > maxOrderQuantity) {
+      setCartError(
+        isMadeJustForYou
+          ? `We can accommodate ${remainingMonthlySlots} more custom ${remainingMonthlySlots === 1 ? "order" : "orders"} this month.`
+          : `Only ${stockCount} ${stockCount === 1 ? "item is" : "items are"} available.`,
+      )
       return
     }
 
     if (isMadeJustForYou && !customImageFile) {
+      setInvalidField("customImage")
       setCartError("Please upload one reference image before adding this custom product to your cart.")
+      customImageInputRef.current?.focus()
       return
     }
 
     const whatsAppDigits = whatsAppNumber.replace(/\D/g, "")
     if (isMadeJustForYou && (whatsAppDigits.length < 10 || whatsAppDigits.length > 15)) {
+      setInvalidField("whatsApp")
       setCartError("Please enter a valid WhatsApp number so we can send your preview.")
+      whatsAppInputRef.current?.focus()
       return
     }
 
     if (selectedNameOption !== "none" && !customBaseText.trim()) {
+      setInvalidField("customBaseText")
       setCartError("Please enter the name or text for this personalization.")
+      customBaseTextInputRef.current?.focus()
       return
     }
 
@@ -642,13 +790,14 @@ function ProductDetails() {
       trackAddToCart({
         product,
         variant,
-        pricePaise: displayPrice,
+        pricePaise: unitDisplayPrice,
         quantity,
       })
       setCartMessage("Added to cart.")
       setCustomImageFile(null)
       setCustomImagePreview("")
       setWhatsAppNumber("")
+      setInvalidField("")
     } catch (error) {
       if (uploadedCustomImagePath) {
         try {
@@ -667,12 +816,14 @@ function ProductDetails() {
   const handleCustomBaseTextChange = (event) => {
     setCartMessage("")
     setCartError("")
+    if (invalidField === "customBaseText") setInvalidField("")
     setCustomBaseText(event.target.value.slice(0, CUSTOM_BASE_TEXT_MAX_LENGTH))
   }
 
   const handleWhatsAppNumberChange = (event) => {
     setCartMessage("")
     setCartError("")
+    if (invalidField === "whatsApp") setInvalidField("")
     setWhatsAppNumber(event.target.value.slice(0, 32))
   }
 
@@ -680,6 +831,7 @@ function ProductDetails() {
     const file = event.target.files?.[0]
     setCartMessage("")
     setCartError("")
+    if (invalidField === "customImage") setInvalidField("")
 
     if (!file) {
       setCustomImageFile(null)
@@ -690,6 +842,7 @@ function ProductDetails() {
     if (!file.type.startsWith("image/")) {
       setCustomImageFile(null)
       setCustomImagePreview("")
+      setInvalidField("customImage")
       setCartError("Please upload an image file.")
       event.target.value = ""
       return
@@ -698,6 +851,7 @@ function ProductDetails() {
     if (file.size > CUSTOM_IMAGE_MAX_BYTES) {
       setCustomImageFile(null)
       setCustomImagePreview("")
+      setInvalidField("customImage")
       setCartError("Image must be 15MB or smaller.")
       event.target.value = ""
       return
@@ -724,73 +878,251 @@ function ProductDetails() {
     }
   }
 
+  const heroBadges = [
+    isMadeJustForYou ? { label: "Made on Order", tone: "custom" } : null,
+    product.is_best_seller ? { label: "Best Seller", tone: "accent" } : null,
+    product.is_new_arrival ? { label: "New Arrival", tone: "soft" } : null,
+    hasDiscount && discountPercent > 0 ? { label: `${discountPercent}% OFF`, tone: "discount" } : null,
+  ].filter(Boolean)
+
   return (
-    <div className="product-details-page">
+    <main className="product-details-page">
       <section className="product-details-section">
-        <NavLink to="/shop" className="product-back-link">
-          <LuArrowLeft /> Back to Shop
-        </NavLink>
+        <nav className="product-breadcrumb-bar" aria-label="Breadcrumb">
+          <NavLink to="/shop" className="product-back-link">
+            <LuArrowLeft aria-hidden="true" />
+            <span>Back to Shop</span>
+          </NavLink>
+
+          {categories.length > 0 && (
+            <div className="product-breadcrumb-trail" aria-hidden="true">
+              <span>/</span>
+              <NavLink to={`/shop?category=${encodeURIComponent(categories[0].toLowerCase())}`}>
+                {categories[0]}
+              </NavLink>
+              <span>/</span>
+              <strong>{product.name}</strong>
+            </div>
+          )}
+        </nav>
 
         <div className="product-detail-grid">
-          <div className="product-visual-card">
-            <img src={image} alt={product.name} className="product-detail-image" />
-            {variantImages.length > 1 && (
-              <div className="product-image-strip" aria-label="Product images">
-                {variantImages.map((imageUrl, index) => (
-                  <button
-                    type="button"
-                    className={index === selectedImageIndex ? "selected" : ""}
-                    key={`${imageUrl}-${index}`}
-                    onClick={() => setSelectedImageIndex(index)}
-                    aria-label={`Show product image ${index + 1}`}
-                  >
-                    <img src={imageUrl} alt="" loading="lazy" decoding="async" />
-                  </button>
-                ))}
+          <div className="product-visual-column">
+            <div className="product-visual-card">
+              <div className="product-visual-stage">
+                <img src={image} alt={product.name} className="product-detail-image" />
+
+                {heroBadges.length > 0 && (
+                  <div className="product-visual-badges">
+                    {heroBadges.map((badge) => (
+                      <span key={badge.label} className={`product-visual-badge tone-${badge.tone}`}>
+                        {badge.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {variantImages.length > 1 && (
+                  <span className="product-image-counter">
+                    {selectedImageIndex + 1} / {variantImages.length}
+                  </span>
+                )}
               </div>
-            )}
+
+              {variantImages.length > 1 && (
+                <div className="product-image-strip" role="group" aria-label="Product gallery thumbnails">
+                  {variantImages.map((imageUrl, index) => (
+                    <button
+                      type="button"
+                      className={index === selectedImageIndex ? "selected" : ""}
+                      key={`${imageUrl}-${index}`}
+                      onClick={() => setSelectedImageIndex(index)}
+                      aria-label={`Show product image ${index + 1}`}
+                      aria-pressed={index === selectedImageIndex}
+                    >
+                      <img src={imageUrl} alt="" loading="lazy" decoding="async" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="product-craft-highlights" aria-label="Product guarantees">
+              {isMadeJustForYou ? (
+                <>
+                  <div className="product-highlight-item">
+                    <LuSparkles aria-hidden="true" />
+                    <div>
+                      <strong>WhatsApp Preview</strong>
+                      <span>2 free revisions before crafting</span>
+                    </div>
+                  </div>
+                  <div className="product-highlight-item">
+                    <LuClock3 aria-hidden="true" />
+                    <div>
+                      <strong>{formatWorkingDaysLabel(dispatchWorkingDays)} Dispatch</strong>
+                      <span>Current made-on-order timeline</span>
+                    </div>
+                  </div>
+                  <div className="product-highlight-item">
+                    <LuShieldCheck aria-hidden="true" />
+                    <div>
+                      <strong>Transit Guarantee</strong>
+                      <span>100% free damage replacement</span>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="product-highlight-item">
+                    <LuPackageCheck aria-hidden="true" />
+                    <div>
+                      <strong>Ready to Ship</strong>
+                      <span>Hand-finished resin collectible</span>
+                    </div>
+                  </div>
+                  <div className="product-highlight-item">
+                    <LuClock3 aria-hidden="true" />
+                    <div>
+                      <strong>Fast Dispatch</strong>
+                      <span>Packed &amp; dispatched quickly</span>
+                    </div>
+                  </div>
+                  <div className="product-highlight-item">
+                    <LuShieldCheck aria-hidden="true" />
+                    <div>
+                      <strong>Transit Guarantee</strong>
+                      <span>100% free damage replacement</span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="product-info-panel">
-            {categoryLabel && (
-              <small className="product-category">{categoryLabel}</small>
-            )}
+            <div className="product-header-block">
+              {categories.length > 0 && (
+                <div className="product-category-pills">
+                  {categories.map((cat) => (
+                    <NavLink
+                      key={cat}
+                      to={`/shop?category=${encodeURIComponent(cat.toLowerCase())}`}
+                      className="product-category-pill"
+                    >
+                      {cat}
+                    </NavLink>
+                  ))}
+                </div>
+              )}
 
-            <h1>{product.name}</h1>
-            <h3>{formattedPrice}</h3>
+              <div className="product-title-rating-row">
+                <h1>{product.name}</h1>
+                {reviewStats.count > 0 && (
+                  <a href="#product-reviews" className="product-rating-anchor">
+                    <LuStar aria-hidden="true" />
+                    <strong>{reviewStats.average.toFixed(1)}</strong>
+                    <span>({reviewStats.count})</span>
+                  </a>
+                )}
+              </div>
+
+              <div className="product-price-block">
+                <div className="product-price-main">
+                  <h3>{formattedPrice}</h3>
+                  {hasDiscount && (
+                    <>
+                      <s className="product-price-original">{formattedRegularPrice}</s>
+                      <span className="product-price-save">Save {discountPercent}%</span>
+                    </>
+                  )}
+                </div>
+                {(customNameFee > 0 || productBoxFee > 0) && (
+                  <small className="product-price-breakdown">
+                    Includes {formatCartPrice(price)} base
+                    {customNameFee > 0 ? ` + ${formatCartPrice(customNameFee)} name plate` : ""}
+                    {productBoxFee > 0 ? ` + ${formatCartPrice(productBoxFee)} gift box` : ""}
+                  </small>
+                )}
+              </div>
+            </div>
 
             {variant?.id && (
-              <p className={`product-stock ${hasStock ? "" : "out"}`}>
-                {hasStock ? `${stockCount} ${stockCount === 1 ? "item" : "items"} left in stock` : "Out of stock"}
-              </p>
-            )}
+              isMadeJustForYou ? (
+                <div
+                  className={`product-custom-capacity-card ${remainingMonthlySlots > 0 ? "" : "is-full"}`}
+                  aria-label="Custom order availability and dispatch time"
+                >
+                  <div className="product-capacity-row">
+                    <div className="product-capacity-icon" aria-hidden="true">
+                      <LuCalendarCheck />
+                    </div>
+                    <div className="product-capacity-copy">
+                      <div className="product-capacity-title-line">
+                        <strong>Made on Order · {currentMonthLabel} Capacity</strong>
+                        <span className={`product-capacity-pill ${remainingMonthlySlots > 0 ? "" : "is-full"}`}>
+                          {remainingMonthlySlots > 0
+                            ? `${remainingMonthlySlots} slot${remainingMonthlySlots === 1 ? "" : "s"} open`
+                            : "Full for this month"}
+                        </span>
+                      </div>
+                      <p>
+                        {remainingMonthlySlots > 0
+                          ? `We can accommodate ${remainingMonthlySlots} more custom ${remainingMonthlySlots === 1 ? "order" : "orders"} this month.`
+                          : `We have reached our custom order limit for ${currentMonthLabel}. Check back soon for new slots.`}
+                      </p>
+                      {!hasCustomOverride && monthlyLimit > 0 && (
+                        <div className="product-capacity-meter" aria-hidden="true">
+                          <span style={{ width: `${capacityRatio}%` }} />
+                        </div>
+                      )}
+                    </div>
+                  </div>
 
-            {descriptionHtml ? (
-              <div
-                className="product-description"
-                dangerouslySetInnerHTML={{ __html: descriptionHtml }}
-              />
-            ) : (
-              <p className="product-description">No description available</p>
+                  <div className="product-dispatch-row">
+                    <div className="product-dispatch-icon" aria-hidden="true">
+                      <LuClock3 />
+                    </div>
+                    <div>
+                      <strong>Current dispatch time: {formatWorkingDaysLabel(dispatchWorkingDays)}</strong>
+                      <p>
+                        Handcrafted after you approve your WhatsApp preview. Priority 48-hour queue is available at checkout.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className={`product-stock-banner ${isAvailable ? (stockCount <= 3 ? "low" : "") : "out"}`}>
+                  <LuPackageCheck aria-hidden="true" />
+                  <span>
+                    {isAvailable
+                      ? stockCount <= 3
+                        ? `Only ${stockCount} left in stock — ready to ship`
+                        : `In stock (${stockCount} available) — ready to ship`
+                      : "Currently out of stock"}
+                  </span>
+                </div>
+              )
             )}
 
             {variants.length > 1 && (
               <div className="variant-picker">
                 <div className="variant-picker-heading">
-                  <span>Choose Variant</span>
-                  <small>{variants.length} available</small>
+                  <span>Choose Size / Edition</span>
+                  <small>{variants.length} options</small>
                 </div>
 
                 <div className="variant-options" role="listbox" aria-label="Product variants">
                   {variants.map((item) => {
                     const itemPrice = item.discount_price || item.price || 0
                     const isSelected = item.id === variant?.id
+                    const itemOutOfStock = !isMadeJustForYou && Number(item.stock ?? 0) <= 0
 
                     return (
                       <button
                         key={item.id}
                         type="button"
-                        className={`variant-option${isSelected ? " selected" : ""}`}
+                        className={`variant-option${isSelected ? " selected" : ""}${itemOutOfStock ? " is-out" : ""}`}
                         onClick={() => {
                           setSelectedVariantId(item.id)
                           setSelectedImageIndex(0)
@@ -801,7 +1133,10 @@ function ProductDetails() {
                         role="option"
                         aria-selected={isSelected}
                       >
-                        <span>{item.name || "Standard"}</span>
+                        <div className="variant-option-text">
+                          <span>{item.name || "Standard"}</span>
+                          {itemOutOfStock && <small>Out of stock</small>}
+                        </div>
                         <strong>{`\u20b9${(itemPrice / 100).toLocaleString("en-IN")}`}</strong>
                       </button>
                     )
@@ -813,11 +1148,9 @@ function ProductDetails() {
             {(isMadeJustForYou || hasNameOptions) && (
               <div className="custom-upload-card">
                 {isMadeJustForYou && (
-                  <>
-                    <div>
-                      <h6>Reference Image</h6>
-                      <p>Upload one image under 15MB before adding this custom product to cart.</p>
-                    </div>
+                  <fieldset className="custom-fieldset">
+                    <legend>1. Your Custom Reference</legend>
+                    <p>Upload a clear photo (under 15MB) and share your WhatsApp number for preview approval.</p>
 
                     {customImagePreview ? (
                       <div className="custom-upload-preview">
@@ -831,26 +1164,31 @@ function ProductDetails() {
                         </button>
                       </div>
                     ) : (
-                      <label className="custom-upload-dropzone" htmlFor="customReferenceImage">
-                        <LuImagePlus />
-                        <span>Choose Image</span>
+                      <label
+                        className={`custom-upload-dropzone ${invalidField === "customImage" ? "is-invalid" : ""}`}
+                        htmlFor={customImageId}
+                      >
+                        <LuImagePlus aria-hidden="true" />
+                        <span>Upload Reference Photo</span>
                         <small>PNG, JPG, WEBP, or HEIC up to 15MB</small>
                       </label>
                     )}
 
                     <input
-                      id="customReferenceImage"
+                      id={customImageId}
                       ref={customImageInputRef}
                       className="custom-upload-input"
                       type="file"
                       accept="image/*"
+                      aria-invalid={invalidField === "customImage"}
                       onChange={handleCustomImageChange}
                     />
 
-                    <label className="custom-base-text custom-whatsapp-number" htmlFor="customWhatsAppNumber">
-                      <span>WhatsApp number for your preview</span>
+                    <label className="custom-base-text custom-whatsapp-number" htmlFor={whatsAppId}>
+                      <span>WhatsApp number for preview <em aria-hidden="true">*</em></span>
                       <input
-                        id="customWhatsAppNumber"
+                        id={whatsAppId}
+                        ref={whatsAppInputRef}
                         type="tel"
                         inputMode="tel"
                         autoComplete="tel"
@@ -858,16 +1196,18 @@ function ProductDetails() {
                         onChange={handleWhatsAppNumberChange}
                         placeholder="e.g. +91 98765 43210"
                         maxLength={32}
+                        aria-invalid={invalidField === "whatsApp"}
+                        aria-describedby={`${whatsAppId}-help`}
                         required
                       />
-                      <small>We’ll send your product preview here for approval before printing.</small>
+                      <small id={`${whatsAppId}-help`}>We’ll send your digital preview here before printing.</small>
                     </label>
-                  </>
+                  </fieldset>
                 )}
 
                 {hasNameOptions && (
-                  <div className="custom-name-options">
-                    <h6>Personalization & product box</h6>
+                  <fieldset className="custom-fieldset custom-name-options">
+                    <legend>{isMadeJustForYou ? "2. Personalization & Gift Box" : "Personalization & Gift Box"}</legend>
 
                     {canAddNamePlate && (
                       <label className={`custom-base-option ${selectedNameOption === "name_plate" ? "selected" : ""}`}>
@@ -901,7 +1241,7 @@ function ProductDetails() {
                           }}
                         />
                         <span>
-                          <strong>Add name</strong>
+                          <strong>Add name on base</strong>
                           <small>No extra cost</small>
                         </span>
                       </label>
@@ -921,9 +1261,27 @@ function ProductDetails() {
                       />
                       <span>
                         <strong>No name</strong>
-                        <small>Keep it simple</small>
+                        <small>Keep it clean</small>
                       </span>
                     </label>
+
+                    {selectedNameOption !== "none" && (
+                      <label className="custom-base-text" htmlFor={baseTextId}>
+                        <span>{selectedNameOption === "name_plate" ? "Name plate text" : "Name on base"}</span>
+                        <input
+                          id={baseTextId}
+                          ref={customBaseTextInputRef}
+                          type="text"
+                          value={customBaseText}
+                          onChange={handleCustomBaseTextChange}
+                          maxLength={CUSTOM_BASE_TEXT_MAX_LENGTH}
+                          placeholder="Name or short message"
+                          aria-invalid={invalidField === "customBaseText"}
+                          aria-describedby={`${baseTextId}-count`}
+                        />
+                        <small id={`${baseTextId}-count`}>{customBaseText.length}/{CUSTOM_BASE_TEXT_MAX_LENGTH} characters</small>
+                      </label>
+                    )}
 
                     {canAddProductBox && (
                       <label className={`custom-base-option ${includeProductBox ? "selected" : ""}`}>
@@ -937,77 +1295,77 @@ function ProductDetails() {
                           }}
                         />
                         <span>
-                          <strong>Add product box</strong>
+                          <strong>Add gift / product box</strong>
                           <small>+{formatCartPrice(GIFT_BOX_FEE)}</small>
                         </span>
                       </label>
                     )}
-                  </div>
-                )}
-
-                {selectedNameOption !== "none" && (
-                  <label className="custom-base-text" htmlFor="customBaseText">
-                    <span>{selectedNameOption === "name_plate" ? "Name plate text" : "Name"}</span>
-                    <input
-                      id="customBaseText"
-                      type="text"
-                      value={customBaseText}
-                      onChange={handleCustomBaseTextChange}
-                      maxLength={CUSTOM_BASE_TEXT_MAX_LENGTH}
-                      placeholder="Name or short text"
-                    />
-                    <small>{customBaseText.length}/{CUSTOM_BASE_TEXT_MAX_LENGTH} characters</small>
-                  </label>
+                  </fieldset>
                 )}
               </div>
             )}
 
-            <div className="quantity-row">
-              <span>Quantity:</span>
-              <div className="quantity-stepper" aria-label="Quantity selector">
+            <div className="product-purchase-bar">
+              <div className="quantity-row">
+                <span>Quantity</span>
+                <div className="quantity-stepper" role="group" aria-label="Quantity selector">
+                  <button
+                    type="button"
+                    aria-label="Decrease quantity"
+                    onClick={() => setQuantity((current) => Math.max(1, current - 1))}
+                    disabled={!isAvailable || quantity <= 1}
+                  >
+                    <LuMinus />
+                  </button>
+                  <strong>{quantity}</strong>
+                  <button
+                    type="button"
+                    aria-label="Increase quantity"
+                    onClick={() => setQuantity((current) => Math.min(Math.max(1, maxOrderQuantity), current + 1))}
+                    disabled={!isAvailable || quantity >= maxOrderQuantity}
+                  >
+                    <LuPlus />
+                  </button>
+                </div>
+              </div>
+
+              <div className="product-action-row">
                 <button
+                  className="primary add-cart-button"
                   type="button"
-                  aria-label="Decrease quantity"
-                  onClick={() => setQuantity((current) => Math.max(1, current - 1))}
-                  disabled={!hasStock}
+                  onClick={handleAddToCart}
+                  disabled={!canAddToCart}
                 >
-                  <LuMinus />
+                  <LuShoppingBag aria-hidden="true" />
+                  <span>
+                    {isAddingToCart
+                      ? "Adding..."
+                      : !isAvailable
+                        ? isMadeJustForYou
+                          ? "Slots Full This Month"
+                          : "Out of Stock"
+                        : `Add to Cart · ${formatCartPrice(totalDisplayPrice)}`}
+                  </span>
                 </button>
-                <strong>{quantity}</strong>
                 <button
+                  className={`wishlist-button${isWishlisted ? " active" : ""}`}
                   type="button"
-                  aria-label="Increase quantity"
-                  onClick={() => setQuantity((current) => Math.min(stockCount, current + 1))}
-                  disabled={!hasStock || quantity >= stockCount}
+                  aria-label={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
+                  aria-pressed={isWishlisted}
+                  onClick={handleToggleWishlist}
+                  disabled={isTogglingWishlist}
                 >
-                  <LuPlus />
+                  <LuHeart aria-hidden="true" />
                 </button>
               </div>
             </div>
 
-            <div className="product-action-row">
-              <button
-                className="primary add-cart-button"
-                type="button"
-                onClick={handleAddToCart}
-                disabled={!canAddToCart}
-              >
-                <LuShoppingBag /> {isAddingToCart ? "Adding..." : "Add to Cart"}
-              </button>
-              <button
-                className={`wishlist-button${isWishlisted ? " active" : ""}`}
-                type="button"
-                aria-label={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
-                aria-pressed={isWishlisted}
-                onClick={handleToggleWishlist}
-                disabled={isTogglingWishlist}
-              >
-                <LuHeart />
-              </button>
-            </div>
-
             {(cartMessage || cartError) && (
-              <div className={`cart-feedback ${cartError ? "error" : ""}`}>
+              <div
+                className={`cart-feedback ${cartError ? "error" : ""}`}
+                role={cartError ? "alert" : "status"}
+                aria-live="polite"
+              >
                 <span>{cartError || cartMessage}</span>
                 {cartMessage === "Added to cart." && !cartError && (
                   <NavLink to="/cart" className="cart-feedback-link">
@@ -1016,10 +1374,26 @@ function ProductDetails() {
                 )}
               </div>
             )}
+
+            <div className="product-description-panel">
+              <h2>About this figurine</h2>
+              {descriptionHtml ? (
+                <div
+                  className="product-description"
+                  dangerouslySetInnerHTML={{ __html: descriptionHtml }}
+                />
+              ) : (
+                <p className="product-description">Handcrafted with love in our tiny resin studio.</p>
+              )}
+            </div>
           </div>
         </div>
 
-        <ProductReviews productId={product.id} productName={product.name} />
+        <ProductReviews
+          productId={product.id}
+          productName={product.name}
+          onStatsChange={setReviewStats}
+        />
 
         {relatedProducts.length > 0 && (
           <div className="related-products">
@@ -1056,7 +1430,7 @@ function ProductDetails() {
           </AuthModal>
         </Suspense>
       )}
-    </div>
+    </main>
   )
 }
 

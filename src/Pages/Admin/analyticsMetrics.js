@@ -5,7 +5,7 @@ import {
   normalizeOrderStatus,
   ORDER_STAGE_OPTIONS,
 } from "../../utils/orders.js";
-import { parseListField } from "../../utils/products.js";
+import { isCustomProduct, parseListField } from "../../utils/products.js";
 
 export const TIMEFRAME_OPTIONS = [
   { key: "7d", label: "7D", days: 7, description: "Last 7 days" },
@@ -354,12 +354,13 @@ export const computeDashboardIntelligence = ({
     { label: "Custom Name", count: customNameCount, rate: customNameCount / itemLineCount },
   ];
 
-  // Inventory health
+  // Inventory health (ready-to-ship products only; custom products are made on order)
   const activeProducts = products.filter((product) => product.is_active !== false);
   const lowStockVariants = [];
   let totalStockUnits = 0;
 
   for (const product of activeProducts) {
+    if (isCustomProduct(product)) continue;
     for (const variant of product.product_variants || []) {
       if (variant.is_active === false) continue;
       const stock = Math.max(0, Number(variant.stock) || 0);

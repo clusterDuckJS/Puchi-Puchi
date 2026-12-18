@@ -9,9 +9,17 @@ import {
 import {
   getLowestPricedVariant,
   getLowestVariantPrice,
+  getVariantDiscountPercent,
   getVariantDisplayPrice,
+  isCustomProduct,
+  isProductAvailable,
   parseListField,
 } from "./products.js";
+import {
+  formatWorkingDaysLabel,
+  getDefaultStoreSettings,
+  normalizeAvailabilityPayload,
+} from "./storeSettingsHelpers.js";
 import { sanitizeRichText, stripRichText } from "./richText.js";
 import { extractCustomUploadPath, sortGalleryItemsNewestFirst } from "./mediaHelpers.js";
 import {
@@ -411,4 +419,71 @@ test("crmMetrics computes review analytics and merges registered + social guest 
   assert.equal(guest?.displayId, "IG Guest");
   assert.equal(guest?.socialHandle, "@rohan_art");
   assert.equal(guest?.totalSpent, 75000);
+});
+
+test("custom product helpers, discount percentages, and store availability normalization", () => {
+  assert.equal(isCustomProduct({ is_custom: true }), true);
+  assert.equal(isCustomProduct({ is_custom: false, categories: ["Made Just for You"] }), true);
+  assert.equal(isCustomProduct({ is_custom: false, categories: ["Gaming"] }), false);
+
+  assert.equal(getVariantDiscountPercent({ price: 100000, discount_price: 75000 }), 25);
+  assert.equal(getVariantDiscountPercent({ price: 100000, discount_price: null }), 0);
+
+  const customProduct = {
+    is_custom: true,
+    product_variants: [{ id: "v1", stock: 0, is_active: true }],
+  };
+  const standardProduct = {
+    is_custom: false,
+    product_variants: [{ id: "v2", stock: 0, is_active: true }],
+  };
+
+  assert.equal(isProductAvailable(customProduct, { remainingSlots: 8 }), true);
+  assert.equal(isProductAvailable(customProduct, { remainingSlots: 0 }), false);
+  assert.equal(isProductAvailable(standardProduct, { remainingSlots: 8 }), false);
+
+  assert.equal(formatWorkingDaysLabel(1), "1 working day");
+  assert.equal(formatWorkingDaysLabel(5), "5 working days");
+
+  const defaults = getDefaultStoreSettings();
+  assert.equal(defaults.customDispatchWorkingDays, 5);
+  assert.equal(defaults.remainingSlots, 20);
+
+  const normalized = normalizeAvailabilityPayload({
+    custom_dispatch_working_days: 7,
+    custom_monthly_order_limit: 25,
+    custom_orders_this_month: 6,
+    custom_slots_override: null,
+  });
+  assert.equal(normalized.customDispatchWorkingDays, 7);
+  assert.equal(normalized.remainingSlots, 19);
+
+  const overridden = normalizeAvailabilityPayload({
+    custom_dispatch_working_days: 10,
+    custom_monthly_order_limit: 25,
+    custom_orders_this_month: 6,
+    custom_slots_override: 4,
+  });
+  assert.equal(overridden.remainingSlots, 4);
+
+  const intel = computeDashboardIntelligence({
+    products: [
+      {
+        id: "p-custom",
+        name: "Custom Solo",
+        is_custom: true,
+        is_active: true,
+        product_variants: [{ id: "vc", name: "Standard", stock: 0, is_active: true }],
+      },
+      {
+        id: "p-std",
+        name: "Miso Cat",
+        is_custom: false,
+        is_active: true,
+        product_variants: [{ id: "vs", name: "Standard", stock: 2, is_active: true }],
+      },
+    ],
+  });
+  assert.equal(intel.kpis.lowStockCount, 1);
+  assert.equal(intel.lowStockVariants[0].productName, "Miso Cat");
 });

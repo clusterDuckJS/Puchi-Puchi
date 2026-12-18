@@ -178,6 +178,9 @@ serve(async (request) => {
       variant_id,
       products (
         name,
+        is_custom,
+        category,
+        categories,
         is_active,
         allow_name_plate,
         allow_product_box
@@ -203,14 +206,30 @@ serve(async (request) => {
     return jsonResponse({ error: "We could not read your cart items." }, 500)
   }
 
+  const isCustomProductRecord = (product?: {
+    is_custom?: boolean | null
+    category?: string | null
+    categories?: string[] | string | null
+  } | null) => {
+    if (!product) return false
+    if (product.is_custom === true) return true
+    const rawCategories = Array.isArray(product.categories)
+      ? product.categories.join(" ")
+      : String(product.categories || "")
+    const combined = `${product.category || ""} ${rawCategories}`.toLowerCase().replace(/[^a-z0-9]/g, "")
+    return combined.includes("madejustforyou")
+  }
+
   const variantQuantities = new Map<string, {
     quantity: number
     stock: number
+    isCustom: boolean
     isActive: boolean
     name: string
   }>()
 
   let subtotal = 0
+  let hasCustomItems = false
 
   for (const item of items || []) {
     if (!item.variant_id) continue
@@ -275,18 +294,39 @@ serve(async (request) => {
 
     subtotal += quantity * authoritativeUnitPrice
 
+    const isCustomItem = isCustomProductRecord(product)
+    if (isCustomItem) {
+      hasCustomItems = true
+    }
+
     const current = variantQuantities.get(item.variant_id)
 
     variantQuantities.set(item.variant_id, {
       quantity: (current?.quantity || 0) + quantity,
       stock: Math.max(0, Number(variant?.stock) || 0),
+      isCustom: isCustomItem,
       isActive: product?.is_active !== false && variant?.is_active !== false,
       name: itemName,
     })
   }
 
+  if (hasCustomItems) {
+    const { data: availability, error: availabilityError } = await serviceClient.rpc("get_custom_order_availability")
+    if (!availabilityError && availability && Number(availability.remaining_slots ?? 0) <= 0) {
+      return jsonResponse({ error: "Custom order slots are full for this month." }, 400)
+    }
+  }
+
   for (const item of variantQuantities.values()) {
-    if (!item.isActive || item.stock <= 0) {
+    if (!item.isActive) {
+      return jsonResponse({ error: `${item.name} is no longer available.` }, 400)
+    }
+
+    if (item.isCustom) {
+      continue
+    }
+
+    if (item.stock <= 0) {
       return jsonResponse({ error: `${item.name} is out of stock.` }, 400)
     }
 

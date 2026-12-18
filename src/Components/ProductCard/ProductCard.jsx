@@ -2,6 +2,7 @@ import './product-card.css'
 import { NavLink } from 'react-router-dom'
 import {
   getLowestVariantPrice,
+  isCustomProduct,
   parseListField,
   PRODUCT_PLACEHOLDER_IMAGE,
 } from '../../utils/products'
@@ -12,6 +13,7 @@ function ProductCard({ product, onClick }) {
   const minPrice = getLowestVariantPrice(variants)
   const formattedPrice = `\u20b9${(minPrice / 100).toLocaleString("en-IN")}`
   const categories = parseListField(product.categories || product.category)
+  const isCustom = isCustomProduct(product)
   const image =
     parseListField(variants[0]?.image_urls)[0] ||
     variants[0]?.image_url ||
@@ -29,6 +31,7 @@ function ProductCard({ product, onClick }) {
           loading="lazy"
           decoding="async"
         />
+        {isCustom && <span className="product-card-badge">Made on Order</span>}
       </div>
 
       {categories.length > 0 && (

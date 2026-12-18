@@ -25,6 +25,11 @@ import { getFunctionErrorMessage, openCashfreeCheckout } from "../../utils/cashf
 import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomReferenceLink"
 import { PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products"
 import { isTimeoutError, withRequestTimeout } from "../../utils/request"
+import {
+  DEFAULT_CUSTOM_DISPATCH_DAYS,
+  fetchStoreSettings,
+  formatWorkingDaysLabel,
+} from "../../utils/storeSettings"
 import { supabase } from "../../utils/supabase"
 import {
   saveCheckoutAnalyticsSnapshot,
@@ -71,6 +76,7 @@ function Cart() {
   const [selectedAddressId, setSelectedAddressId] = useState("")
   const [addressesLoading, setAddressesLoading] = useState(false)
   const [addressesError, setAddressesError] = useState("")
+  const [customDispatchDays, setCustomDispatchDays] = useState(DEFAULT_CUSTOM_DISPATCH_DAYS)
   const hasTrackedCartViewRef = useRef(false)
 
   const loadCart = useCallback(async () => {
@@ -156,6 +162,18 @@ function Cart() {
   useEffect(() => {
     loadAddresses(userId)
   }, [loadAddresses, userId])
+
+  useEffect(() => {
+    let active = true
+    fetchStoreSettings()
+      .then((settings) => {
+        if (active && settings?.customDispatchWorkingDays) {
+          setCustomDispatchDays(settings.customDispatchWorkingDays)
+        }
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     try {
@@ -516,7 +534,7 @@ function Cart() {
                       >
                         <span>
                           <strong>Standard Crafting</strong>
-                          <small>Dispatches in 5 working days</small>
+                          <small>Dispatches in {formatWorkingDaysLabel(customDispatchDays)}</small>
                         </span>
                         <em>Free</em>
                       </button>

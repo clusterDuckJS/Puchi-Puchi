@@ -18,10 +18,26 @@
 }
 
 .product-card .img-wrapper {
+    position: relative;
     aspect-ratio: 1 / 0.92;
     overflow: hidden;
     border-radius: 1rem;
     background: #fdf0df;
+}
+
+.product-card-badge {
+    position: absolute;
+    inset-block-start: 0.7rem;
+    inset-inline-start: 0.7rem;
+    padding: 0.25rem 0.68rem;
+    border-radius: 999px;
+    background: rgb(255 252 250 / 92%);
+    border: 1px solid rgb(221 95 137 / 24%);
+    color: var(--color-primary);
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    backdrop-filter: blur(6px);
 }
 
 .product-card .product-image {

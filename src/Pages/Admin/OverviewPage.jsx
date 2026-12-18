@@ -23,6 +23,7 @@ import {
   isMissingOrderNumberError,
 } from "../../utils/orders";
 import { isTimeoutError, withRequestTimeout } from "../../utils/request";
+import { fetchStoreSettings, formatWorkingDaysLabel, getDefaultStoreSettings } from "../../utils/storeSettings";
 import { supabase } from "../../utils/supabase";
 import {
   PageHeader,
@@ -52,6 +53,7 @@ function OverviewPage() {
   });
   const [gaReport, setGaReport] = useState(null);
   const [gaLoading, setGaLoading] = useState(true);
+  const [storeSettings, setStoreSettings] = useState(getDefaultStoreSettings);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
@@ -111,6 +113,7 @@ function OverviewPage() {
         productsResult,
         profilesResult,
         reviewsResult,
+        settingsResult,
       ] = await Promise.all([
         createOrdersRequest(true),
         withRequestTimeout(supabase
@@ -118,6 +121,9 @@ function OverviewPage() {
           .select(`
             id,
             name,
+            is_custom,
+            category,
+            categories,
             is_active,
             product_variants (
               id,
@@ -132,6 +138,7 @@ function OverviewPage() {
         withRequestTimeout(supabase
           .from("reviews")
           .select("id, rating, is_approved")),
+        fetchStoreSettings({ forceRefresh: true }).catch(() => getDefaultStoreSettings()),
       ]);
 
       const safeOrdersResult = ordersResult.error && isMissingOrderNumberError(ordersResult.error)
@@ -149,6 +156,7 @@ function OverviewPage() {
         profiles: profilesResult.data || [],
         reviews: reviewsResult.data || [],
       });
+      if (settingsResult) setStoreSettings(settingsResult);
       setLastSyncedAt(new Date());
     } catch (fetchError) {
       console.error("Admin overview error:", fetchError);
@@ -489,16 +497,30 @@ function OverviewPage() {
 
                 <Link
                   to="/admin/products"
-                  className={`admin-alert-row ${intelligence.kpis.lowStockCount > 0 ? "is-warn" : "is-ok"}`}
+                  className={`admin-alert-row ${storeSettings.remainingSlots <= 0 ? "is-warn" : "is-ok"}`}
                 >
                   <LuClock3 aria-hidden="true" />
                   <div>
                     <strong>
-                      {intelligence.kpis.lowStockCount > 0
-                        ? `${intelligence.kpis.lowStockCount} variant${intelligence.kpis.lowStockCount === 1 ? "" : "s"} running low on stock`
-                        : "Inventory levels healthy"}
+                      Custom dispatch: {formatWorkingDaysLabel(storeSettings.customDispatchWorkingDays)} ·{" "}
+                      {storeSettings.remainingSlots} monthly slot{storeSettings.remainingSlots === 1 ? "" : "s"} open
                     </strong>
-                    <span>{intelligence.kpis.totalStockUnits} total units across active variants</span>
+                    <span>Click to adjust custom order capacity or dispatch timeline</span>
+                  </div>
+                </Link>
+
+                <Link
+                  to="/admin/products"
+                  className={`admin-alert-row ${intelligence.kpis.lowStockCount > 0 ? "is-warn" : "is-ok"}`}
+                >
+                  <LuBoxes aria-hidden="true" />
+                  <div>
+                    <strong>
+                      {intelligence.kpis.lowStockCount > 0
+                        ? `${intelligence.kpis.lowStockCount} ready-to-ship variant${intelligence.kpis.lowStockCount === 1 ? "" : "s"} running low`
+                        : "Ready-to-ship inventory healthy"}
+                    </strong>
+                    <span>{intelligence.kpis.totalStockUnits} total units across ready-to-ship variants</span>
                   </div>
                 </Link>
 

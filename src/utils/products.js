@@ -41,3 +41,43 @@ export const getLowestPricedVariant = (variants = []) => variants.reduce((lowest
 
   return lowestVariant;
 }, null);
+
+export const getVariantDiscountPercent = (variant) => {
+  const regularPrice = Number(variant?.price);
+  const discountPrice = Number(variant?.discount_price);
+
+  if (
+    !Number.isFinite(regularPrice) ||
+    !Number.isFinite(discountPrice) ||
+    regularPrice <= 0 ||
+    discountPrice <= 0 ||
+    discountPrice >= regularPrice
+  ) {
+    return 0;
+  }
+
+  return Math.round(((regularPrice - discountPrice) / regularPrice) * 100);
+};
+
+export const isCustomProduct = (product) => {
+  if (!product) return false;
+  if (product.is_custom === true) return true;
+
+  return parseListField(product.categories || product.category).some((category) => (
+    category.toLowerCase().replace(/[^a-z0-9]/g, "").includes("madejustforyou")
+  ));
+};
+
+export const isProductAvailable = (product, customAvailability = null) => {
+  const activeVariants = (product?.product_variants || []).filter((variant) => variant.is_active !== false);
+  if (!activeVariants.length) return false;
+
+  if (isCustomProduct(product)) {
+    const remainingSlots = customAvailability?.remainingSlots;
+    return remainingSlots === undefined || remainingSlots === null
+      ? true
+      : Number(remainingSlots) > 0;
+  }
+
+  return activeVariants.some((variant) => Number(variant.stock || 0) > 0);
+};
