@@ -76,7 +76,7 @@ function Home() {
         fetchActiveProducts(),
         fetchReviewSummaries(),
         fetchRecentApprovedReviews({ limit: 3 }),
-        fetchGalleryImages(),
+        fetchGalleryImages({ forceRefresh: true }),
       ])
 
       if (!isCurrent) return

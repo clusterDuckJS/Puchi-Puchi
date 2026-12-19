@@ -5,10 +5,11 @@ import { withRequestTimeout } from "./request";
 export { sortGalleryItemsNewestFirst };
 
 const CATALOG_CACHE_KEY = "puchi-catalog-cache-v1";
-const GALLERY_CACHE_KEY = "puchi-gallery-cache-v1";
+const GALLERY_CACHE_KEY = "puchi-gallery-cache-v2";
 const REVIEW_SUMMARY_CACHE_KEY = "puchi-review-summaries-v1";
 const RECENT_REVIEWS_CACHE_KEY = "puchi-recent-reviews-v1";
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const GALLERY_CACHE_TTL_MS = 15 * 1000;
 
 export const GALLERY_BUCKET = "site-assets";
 export const GALLERY_FOLDER = "gallery";
@@ -227,7 +228,7 @@ export const fetchGalleryImages = async ({ forceRefresh = false } = {}) => {
       });
 
     const sorted = sortGalleryItemsNewestFirst(mapped);
-    writeCache(GALLERY_CACHE_KEY, sorted);
+    writeCache(GALLERY_CACHE_KEY, sorted, GALLERY_CACHE_TTL_MS);
     return sorted;
   });
 };

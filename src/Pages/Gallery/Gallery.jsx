@@ -18,7 +18,7 @@ function Gallery() {
       setErrorMessage("");
 
       try {
-        const galleryImages = await fetchGalleryImages();
+        const galleryImages = await fetchGalleryImages({ forceRefresh: true });
         if (!isCurrent) return;
         setImages(galleryImages);
       } catch (error) {
