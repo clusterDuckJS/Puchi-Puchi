@@ -4,7 +4,7 @@ import Hero from '../../Components/Hero/Hero'
 import Section from '../../Components/Section/Section'
 import { LuArrowRight, LuBox, LuCamera, LuCheck, LuHeart, LuStar, LuWandSparkles } from 'react-icons/lu'
 import ProductCard from '../../Components/ProductCard/ProductCard'
-import { formatCartPrice, FREE_STANDARD_SHIPPING_THRESHOLD, INSURANCE_AMOUNT } from '../../utils/cart.js'
+import { formatCartPrice, FREE_STANDARD_SHIPPING_THRESHOLD } from '../../utils/cart.js'
 import {
   fetchActiveProducts,
   fetchGalleryImages,
@@ -148,12 +148,12 @@ function Home() {
     <main className='container home'>
       <Hero showcaseProducts={showcaseProducts} customProductPath={customProductPath} />
 
-      <div className="damage-guarantee-banner" aria-label="Safe packaging and Puchi Armor Guarantee">
+      <div className="damage-guarantee-banner" aria-label="Transit damage replacement guarantee and free delivery">
         <div className="damage-guarantee-track">
           {Array.from({ length: 4 }).map((_, index) => (
             <span key={index} aria-hidden={index > 0 || undefined}>
-              We pack with care! Free Standard Delivery on {formatCartPrice(FREE_STANDARD_SHIPPING_THRESHOLD)}+ · Optional Puchi Armor Guarantee (+{formatCartPrice(INSURANCE_AMOUNT)} at checkout) for free no-return transit damage replacement (
-              <Link to="/faq#returns" tabIndex={index > 0 ? -1 : undefined}>T&amp;Cs apply</Link>)
+              We pack with love, but accidents happen. Enjoy our 100% replacement guarantee for transit damage. (
+              <Link to="/faq#returns" tabIndex={index > 0 ? -1 : undefined}>T&amp;Cs apply</Link>) · Free delivery on orders above ₹999
             </span>
           ))}
         </div>
