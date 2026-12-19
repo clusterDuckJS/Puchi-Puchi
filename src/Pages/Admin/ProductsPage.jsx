@@ -27,6 +27,7 @@ import {
   getLowestVariantPrice,
   getProductAddOns,
   getVariantDiscountPercent,
+  getVariantDisplayPrice,
   isCustomProduct,
   normalizeAddOnId,
   parseListField,
@@ -208,13 +209,7 @@ function StudioCapacityPanel({
       if (!confirmed) return;
     }
 
-    await onSave({
-      customDispatchWorkingDays: parsedDispatch,
-      customMonthlyOrderLimit: parsedLimit,
-      customSlotsOverride: parsedOverride,
-      storePaused: nextPaused,
-      storeReopenDate: reopenDate,
-    });
+    await onSave({ storePaused: nextPaused });
   };
 
   return (
@@ -467,9 +462,11 @@ function ProductFormModal({
   const previewPrice = useMemo(() => {
     const prices = form.variants
       .map((variant) => {
-        const discount = Number(variant.discount_price);
         const regular = Number(variant.price);
-        if (Number.isFinite(discount) && discount > 0) return discount;
+        const discount = Number(variant.discount_price);
+        if (Number.isFinite(discount) && discount > 0 && Number.isFinite(regular) && discount < regular) {
+          return discount;
+        }
         if (Number.isFinite(regular) && regular > 0) return regular;
         return null;
       })
@@ -637,6 +634,12 @@ function ProductFormModal({
                     <span>Add Category</span>
                   </button>
                 </div>
+
+                {form.categories.some((cat) => cat.toLowerCase().replace(/[^a-z0-9]/g, "").includes("madejustforyou")) && !form.is_custom && (
+                  <small className="admin-field-help" style={{ color: "#b45309" }}>
+                    Note: Products in &ldquo;Made Just for You&rdquo; are automatically treated as Made on Order when saved.
+                  </small>
+                )}
 
                 {form.categories.length > 0 && (
                   <div className="admin-category-tags" aria-label="Selected categories">
@@ -1314,8 +1317,11 @@ function ProductsPage() {
 
   const buildFormFromProduct = (product, { asDuplicate = false } = {}) => {
     const allVariants = product.product_variants || [];
-    const activeVariants = allVariants.filter((variant) => variant.is_active !== false);
-    const sourceVariants = activeVariants.length ? activeVariants : allVariants;
+    const sourceVariants = asDuplicate
+      ? (allVariants.filter((variant) => variant.is_active !== false).length
+        ? allVariants.filter((variant) => variant.is_active !== false)
+        : allVariants)
+      : allVariants;
     const variants = sourceVariants.length
       ? sourceVariants.map((variant) => ({
         id: asDuplicate ? undefined : variant.id,
@@ -1624,6 +1630,26 @@ function ProductsPage() {
       return;
     }
 
+    if (
+      variants.some((variant) => (
+        variant.discount_price !== null &&
+        variant.discount_price > 0 &&
+        variant.discount_price >= variant.price
+      ))
+    ) {
+      setFormError("Sale price must be lower than the regular price (or leave blank).");
+      return;
+    }
+
+    const isSafeImageUrl = (url) => (
+      (url.startsWith("/") && !url.startsWith("//")) ||
+      /^https?:\/\//i.test(url)
+    );
+    if (variants.some((variant) => variant.image_urls.some((url) => !isSafeImageUrl(url)))) {
+      setFormError("Image URLs must start with https://, http://, or /.");
+      return;
+    }
+
     const usedAddOnIds = new Set();
     const normalizedAddOns = [];
 
@@ -1759,6 +1785,9 @@ function ProductsPage() {
         });
 
       if (variantError) {
+        if (!editingProduct && savedProduct?.id) {
+          await supabase.from("products").delete().eq("id", savedProduct.id);
+        }
         setFormError(variantError.message);
         setSaving(false);
         return;
@@ -1969,7 +1998,7 @@ function ProductsPage() {
             const activeVariants = allVariants.filter((variant) => variant.is_active !== false);
             const displayVariants = activeVariants.length ? activeVariants : allVariants;
             const prices = displayVariants
-              .map((v) => Number(v.discount_price || v.price || 0))
+              .map((v) => Number(getVariantDisplayPrice(v) || 0))
               .filter((p) => p > 0);
             const minPrice = prices.length ? Math.min(...prices) : 0;
             const maxPrice = prices.length ? Math.max(...prices) : 0;
@@ -2141,7 +2170,7 @@ function ProductsPage() {
                           <LuPenLine aria-hidden="true" />
                           <span>Edit</span>
                         </button>
-                        <button type="button" onClick={() => openDuplicateModal(product)} title="Duplicate">
+                        <button type="button" onClick={() => openDuplicateModal(product)} title="Duplicate" aria-label={`Duplicate ${product.name}`}>
                           <LuCopy aria-hidden="true" />
                         </button>
                         {isInactive ? (

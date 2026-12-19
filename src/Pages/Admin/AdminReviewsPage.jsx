@@ -136,7 +136,7 @@ function AddReviewModal({
                   onChange={(event) => onFormChange("reviewer_first_name", event.target.value.slice(0, 40))}
                   maxLength={40}
                   required
-                  autofocus
+                  autoFocus
                 />
               </div>
 
@@ -481,9 +481,10 @@ function AdminReviewsPage() {
       return;
     }
 
-    if (!file.type.startsWith("image/")) {
+    const fileType = String(file.type || "").toLowerCase();
+    if (!fileType.startsWith("image/") || fileType === "image/svg+xml") {
       clearReviewImage();
-      setFormError("Please choose an image file.");
+      setFormError("Please choose a JPG, PNG, WEBP, GIF, or AVIF image file.");
       return;
     }
 
@@ -696,6 +697,20 @@ function AdminReviewsPage() {
       return;
     }
 
+    if (review.review_image_url) {
+      const marker = "/storage/v1/object/public/review-images/";
+      const rawUrl = String(review.review_image_url);
+      const markerIndex = rawUrl.indexOf(marker);
+      if (markerIndex !== -1) {
+        const storagePath = decodeURIComponent(rawUrl.slice(markerIndex + marker.length).split("?")[0]);
+        if (storagePath) {
+          await deleteReviewImage(storagePath).catch((cleanupError) => {
+            console.error("Review image cleanup error:", cleanupError);
+          });
+        }
+      }
+    }
+
     setReviews((current) => current.filter((item) => item.id !== review.id));
     setMessage("Review deleted.");
   };
@@ -756,7 +771,7 @@ function AdminReviewsPage() {
               onClick={() => setStatusFilter((prev) => (prev === "unreplied" ? "all" : "unreplied"))}
             >
               <span>Reply Coverage</span>
-              <strong>{formatPercent(analytics.replyRate, 0)}</strong>
+              <strong>{formatPercent(analytics.approvedReplyRate, 0)}</strong>
               <small>{analytics.unrepliedApprovedCount} approved unreplied</small>
             </button>
           </div>
@@ -924,15 +939,15 @@ function AdminReviewsPage() {
 
                 <p className="admin-review-quote">{review.review_text}</p>
 
-                {review.review_image_url && (
+                {String(review.review_image_url || "").trim() && (
                   <a
                     className="admin-review-image"
-                    href={review.review_image_url}
+                    href={String(review.review_image_url).trim()}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                   >
                     <img
-                      src={review.review_image_url}
+                      src={String(review.review_image_url).trim()}
                       alt={`Photo shared by ${review.reviewer_first_name}`}
                       loading="lazy"
                     />

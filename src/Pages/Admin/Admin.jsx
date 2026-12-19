@@ -16,7 +16,7 @@ import {
   LuUserRound,
   LuX,
 } from "react-icons/lu";
-import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import { updateStoreSettings, useStoreSettings } from "../../utils/storeSettings";
 import { supabase } from "../../utils/supabase";
@@ -62,6 +62,7 @@ function Admin() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isTogglingStorePause, setIsTogglingStorePause] = useState(false);
+  const [sidebarActionError, setSidebarActionError] = useState("");
   const storeSettings = useStoreSettings();
   const isStorePaused = Boolean(storeSettings.storePaused);
   const gaStatus = getGaInstrumentationStatus();
@@ -78,20 +79,30 @@ function Admin() {
     }
 
     setIsTogglingStorePause(true);
+    setSidebarActionError("");
     try {
       await updateStoreSettings({ storePaused: nextPaused });
     } catch (error) {
       console.error("Store pause toggle error:", error);
+      setSidebarActionError(error?.message || "Could not update store pause status.");
     } finally {
       setIsTogglingStorePause(false);
     }
   };
 
   const handleLogout = async () => {
-    const { error } = await supabase.auth.signOut();
+    setSidebarActionError("");
+    try {
+      const { error } = await supabase.auth.signOut();
 
-    if (!error) {
+      if (error) {
+        setSidebarActionError(error.message || "Could not log out.");
+        return;
+      }
+
       navigate("/admin/login", { replace: true });
+    } catch (error) {
+      setSidebarActionError(error?.message || "Could not log out.");
     }
   };
 
@@ -197,6 +208,12 @@ function Admin() {
             <span>Open storefront</span>
           </a>
 
+          {sidebarActionError && (
+            <p className="admin-form-error text-error" role="alert" style={{ fontSize: "0.78rem", margin: 0 }}>
+              {sidebarActionError}
+            </p>
+          )}
+
           <button
             className="admin-logout"
             type="button"
@@ -218,6 +235,7 @@ function Admin() {
             <Route path="reviews" element={<AdminReviewsPage />} />
             <Route path="products" element={<ProductsPage />} />
             <Route path="gallery" element={<GalleryAdminPage />} />
+            <Route path="*" element={<Navigate to="/admin" replace />} />
           </Routes>
         </Suspense>
       </main>

@@ -32,8 +32,7 @@ function AdminLogin() {
         return;
       }
 
-      await supabase.auth.signOut();
-      setAuthError("This account does not have admin access.");
+      setAuthError("Your currently signed-in account does not have admin access. Sign in with an admin account below.");
     };
 
     verifyExistingAdminSession();
@@ -45,40 +44,42 @@ function AdminLogin() {
     setAuthNotice("");
     setIsSubmitting(true);
 
-    const { data: authData, error: signInError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    try {
+      const { data: authData, error: signInError } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
 
-    if (signInError) {
-      setAuthError(signInError.message);
+      if (signInError) {
+        setAuthError(signInError.message);
+        return;
+      }
+
+      const userId = authData.user?.id;
+
+      if (!userId) {
+        setAuthError("Unable to verify this admin account.");
+        return;
+      }
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", userId)
+        .maybeSingle();
+
+      if (profileError || profile?.role !== "admin") {
+        await supabase.auth.signOut();
+        setAuthError("This account does not have admin access.");
+        return;
+      }
+
+      navigate("/admin", { replace: true });
+    } catch (error) {
+      setAuthError(error?.message || "Could not sign in right now. Please try again.");
+    } finally {
       setIsSubmitting(false);
-      return;
     }
-
-    const userId = authData.user?.id;
-
-    if (!userId) {
-      await supabase.auth.signOut();
-      setAuthError("Unable to verify this admin account.");
-      setIsSubmitting(false);
-      return;
-    }
-
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", userId)
-      .maybeSingle();
-
-    if (profileError || profile?.role !== "admin") {
-      await supabase.auth.signOut();
-      setAuthError("This account does not have admin access.");
-      setIsSubmitting(false);
-      return;
-    }
-
-    navigate("/admin", { replace: true });
   };
 
   const handlePasswordReset = async () => {
@@ -91,14 +92,21 @@ function AdminLogin() {
       return;
     }
 
-    const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
-      redirectTo: `${window.location.origin}/profile?tab=settings&recovery=1`,
-    });
+    setIsSubmitting(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+        redirectTo: `${window.location.origin}/profile?tab=settings&recovery=1`,
+      });
 
-    if (error) {
-      setAuthError(error.message);
-    } else {
-      setAuthNotice("If an account exists for that email, a reset link has been sent.");
+      if (error) {
+        setAuthError(error.message);
+      } else {
+        setAuthNotice("If an account exists for that email, a reset link has been sent.");
+      }
+    } catch (error) {
+      setAuthError(error?.message || "Could not send password reset email right now.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -106,15 +114,20 @@ function AdminLogin() {
     setAuthError("");
     setIsGoogleSubmitting(true);
 
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/admin/login`,
-      },
-    });
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/admin/login`,
+        },
+      });
 
-    if (error) {
-      setAuthError(error.message);
+      if (error) {
+        setAuthError(error.message);
+        setIsGoogleSubmitting(false);
+      }
+    } catch (error) {
+      setAuthError(error?.message || "Could not open Google sign-in right now.");
       setIsGoogleSubmitting(false);
     }
   };

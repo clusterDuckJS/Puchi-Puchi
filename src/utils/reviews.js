@@ -5,8 +5,9 @@ const REVIEW_IMAGES_BUCKET = "review-images";
 const REVIEW_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 export const uploadReviewImage = async ({ file, userId }) => {
-  if (!file?.type?.startsWith("image/")) {
-    throw new Error("Please choose an image file.");
+  const fileType = String(file?.type || "").toLowerCase();
+  if (!fileType.startsWith("image/") || fileType === "image/svg+xml") {
+    throw new Error("Please choose a JPG, PNG, WEBP, GIF, or AVIF image.");
   }
 
   if (file.size > REVIEW_IMAGE_MAX_BYTES) {

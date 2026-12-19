@@ -86,7 +86,7 @@ export const invalidateStoreSettingsCache = () => {
   }
 };
 
-const initialCached = readCachedSettings({ ignoreExpiry: true });
+const initialCached = readCachedSettings({ ignoreExpiry: false });
 let currentSnapshot = initialCached
   ? { ...initialCached, hasLoadedOnce: true }
   : { ...getDefaultStoreSettings(), hasLoadedOnce: false };
@@ -254,32 +254,34 @@ export const updateStoreSettings = async (patch = {}) => {
     ? currentSnapshot
     : await fetchStoreSettings({ forceRefresh: false }).catch(() => getDefaultStoreSettings());
 
+  const rawDispatch = patch.customDispatchWorkingDays !== undefined && patch.customDispatchWorkingDays !== ""
+    ? Number(patch.customDispatchWorkingDays)
+    : Number(current.customDispatchWorkingDays);
   const dispatchDays = Math.max(
     1,
     Math.min(
       60,
-      Math.round(
-        Number(patch.customDispatchWorkingDays ?? current.customDispatchWorkingDays) ||
-        DEFAULT_CUSTOM_DISPATCH_DAYS,
-      ),
+      Math.round(Number.isFinite(rawDispatch) && rawDispatch > 0 ? rawDispatch : DEFAULT_CUSTOM_DISPATCH_DAYS),
     ),
   );
+  const rawLimit = patch.customMonthlyOrderLimit !== undefined && patch.customMonthlyOrderLimit !== ""
+    ? Number(patch.customMonthlyOrderLimit)
+    : Number(current.customMonthlyOrderLimit ?? DEFAULT_CUSTOM_MONTHLY_LIMIT);
   const monthlyLimit = Math.max(
     0,
     Math.min(
       1000,
-      Math.round(
-        Number(patch.customMonthlyOrderLimit ?? current.customMonthlyOrderLimit ?? DEFAULT_CUSTOM_MONTHLY_LIMIT),
-      ),
+      Math.round(Number.isFinite(rawLimit) ? rawLimit : DEFAULT_CUSTOM_MONTHLY_LIMIT),
     ),
   );
   const rawOverride = patch.customSlotsOverride !== undefined
     ? patch.customSlotsOverride
     : current.customSlotsOverride;
+  const parsedOverrideNum = Number(rawOverride);
   const overrideValue =
-    rawOverride === null || rawOverride === undefined || rawOverride === ""
+    rawOverride === null || rawOverride === undefined || rawOverride === "" || !Number.isFinite(parsedOverrideNum)
       ? null
-      : Math.max(0, Math.min(1000, Math.round(Number(rawOverride))));
+      : Math.max(0, Math.min(1000, Math.round(parsedOverrideNum)));
   const storePaused = patch.storePaused !== undefined
     ? Boolean(patch.storePaused)
     : Boolean(current.storePaused);

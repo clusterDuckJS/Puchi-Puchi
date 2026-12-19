@@ -1,4 +1,4 @@
-import { parseListField } from "./products.js";
+import { getVariantDisplayPrice, parseListField } from "./products.js";
 
 const CURRENCY = "INR";
 const GTAG_SCRIPT_ORIGIN = "https://www.googletagmanager.com/gtag/js";
@@ -99,8 +99,10 @@ const ensureAnalyticsInitialized = (pathnameOverride) => {
       document.head.appendChild(script);
     }
 
-    window.gtag("js", new Date());
-    if (!isGtmContainerId(measurementId)) {
+    if (isGtmContainerId(measurementId)) {
+      window.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
+    } else {
+      window.gtag("js", new Date());
       window.gtag("config", measurementId, {
         send_page_view: false,
       });
@@ -120,7 +122,7 @@ export const buildGaItem = ({
 } = {}) => {
   const categories = parseListField(product?.categories || product?.category);
   const resolvedPricePaise =
-    pricePaise ?? variant?.discount_price ?? variant?.price ?? 0;
+    pricePaise ?? getVariantDisplayPrice(variant) ?? 0;
 
   const item = {
     item_id: String(product?.slug || product?.id || variant?.id || "unknown"),

@@ -130,10 +130,14 @@ export const getOrderPlacedAt = (order) => (
   null
 );
 
-export const getOrderDueDate = (order) => addWorkingDays(getOrderPlacedAt(order), 5);
+export const getOrderDueDate = (order, defaultWorkingDays = 5) => {
+  const isPriority = String(order?.crafting_speed || "").trim().toLowerCase() === "priority";
+  const targetDays = isPriority ? 2 : Math.max(1, Number(defaultWorkingDays) || 5);
+  return addWorkingDays(getOrderPlacedAt(order), targetDays);
+};
 
-export const getWorkingDaysRemaining = (order, nowValue = new Date()) => {
-  const dueDate = getOrderDueDate(order);
+export const getWorkingDaysRemaining = (order, nowValue = new Date(), defaultWorkingDays = 5) => {
+  const dueDate = getOrderDueDate(order, defaultWorkingDays);
 
   if (!dueDate) return null;
 
@@ -170,15 +174,15 @@ export const formatShortDate = (value) => {
   }).format(new Date(value));
 };
 
-export const getCountdownLabel = (order) => {
+export const getCountdownLabel = (order, defaultWorkingDays = 5) => {
   const status = normalizeOrderStatus(order?.status);
-  const dueDate = getOrderDueDate(order);
+  const dueDate = getOrderDueDate(order, defaultWorkingDays);
 
   if (!dueDate) return "Production timeline pending";
   if (status === "cancelled" || status === "canceled") return "Order cancelled";
   if (status === "delivered") return "Delivered";
 
-  const remaining = getWorkingDaysRemaining(order);
+  const remaining = getWorkingDaysRemaining(order, new Date(), defaultWorkingDays);
   const dueLabel = formatShortDate(dueDate);
 
   if (status === "dispatched" || status === "shipped" || status === "ready_to_ship") {

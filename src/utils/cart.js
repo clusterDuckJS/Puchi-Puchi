@@ -150,6 +150,53 @@ const getOrderVariantQuantity = async ({ orderId, variantId, exceptItemId = null
   return (data || []).reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)
 }
 
+const getOrderCustomQuantity = async ({ orderId, exceptItemId = null }) => {
+  let query = supabase
+    .from("order_items")
+    .select(`
+      id,
+      quantity,
+      products (
+        is_custom,
+        category,
+        categories
+      )
+    `)
+    .eq("order_id", orderId)
+
+  if (exceptItemId) {
+    query = query.neq("id", exceptItemId)
+  }
+
+  const { data, error } = await query
+
+  if (error) throw error
+
+  return (data || []).reduce((sum, item) => {
+    const product = Array.isArray(item.products) ? item.products[0] : item.products
+    if (!isCustomProduct(product)) return sum
+    return sum + Math.max(0, Number(item.quantity) || 0)
+  }, 0)
+}
+
+const CUSTOM_UPLOAD_ALLOWED_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/heic",
+  "image/heif",
+])
+const CUSTOM_UPLOAD_EXT_BY_TYPE = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+  ["image/gif", "gif"],
+  ["image/heic", "heic"],
+  ["image/heif", "heif"],
+])
+const CUSTOM_UPLOAD_ALLOWED_EXTS = new Set(["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"])
+
 const assertVariantStockAvailable = async ({ orderId, variantId, quantity, exceptItemId = null }) => {
   const { isCustom, stock } = await getVariantAvailabilityInfo(variantId)
 
@@ -161,7 +208,8 @@ const assertVariantStockAvailable = async ({ orderId, variantId, quantity, excep
       throw new Error("Custom order slots are full for this month.")
     }
 
-    const nextQuantity = Math.max(0, Number(quantity) || 0)
+    const existingCustomQuantity = await getOrderCustomQuantity({ orderId, exceptItemId })
+    const nextQuantity = existingCustomQuantity + Math.max(0, Number(quantity) || 0)
     if (nextQuantity > remainingSlots) {
       throw new Error(
         `We can accommodate ${remainingSlots} more custom ${remainingSlots === 1 ? "order" : "orders"} this month.`,
@@ -340,8 +388,12 @@ export const uploadCustomOrderImage = async ({ file, userId }) => {
     throw new Error("Please upload a reference image.")
   }
 
-  if (!file.type.startsWith("image/")) {
-    throw new Error("Please upload an image file.")
+  const rawType = String(file.type || "").toLowerCase()
+  const nameParts = String(file.name || "").split(".")
+  const rawExt = nameParts.length > 1 ? nameParts.pop().toLowerCase() : ""
+
+  if (!CUSTOM_UPLOAD_ALLOWED_TYPES.has(rawType) && !CUSTOM_UPLOAD_ALLOWED_EXTS.has(rawExt)) {
+    throw new Error("Please upload a JPG, PNG, WEBP, GIF, or HEIC image.")
   }
 
   if (file.size > 15 * 1024 * 1024) {
@@ -361,7 +413,11 @@ export const uploadCustomOrderImage = async ({ file, userId }) => {
     // Keep original file for formats like HEIC/HEIF that the browser cannot decode.
   }
 
-  const extension = fileToUpload.name.split(".").pop()?.toLowerCase() || "jpg"
+  const uploadNameParts = String(fileToUpload.name || "").split(".")
+  const candidateExt = uploadNameParts.length > 1 ? uploadNameParts.pop().toLowerCase() : ""
+  const extension = CUSTOM_UPLOAD_ALLOWED_EXTS.has(candidateExt)
+    ? candidateExt
+    : CUSTOM_UPLOAD_EXT_BY_TYPE.get(String(fileToUpload.type || rawType).toLowerCase()) || "jpg"
   const safeName = `${crypto.randomUUID()}.${extension}`
   const filePath = `${userId}/${safeName}`
 
@@ -369,7 +425,7 @@ export const uploadCustomOrderImage = async ({ file, userId }) => {
     .from(CUSTOM_UPLOADS_BUCKET)
     .upload(filePath, fileToUpload, {
       cacheControl: "3600",
-      contentType: fileToUpload.type || file.type,
+      contentType: fileToUpload.type || file.type || "image/jpeg",
       upsert: false,
     })
 
@@ -388,21 +444,23 @@ export const deleteCustomOrderImage = async (pathOrUrl) => {
   await supabase.storage.from(CUSTOM_UPLOADS_BUCKET).remove([path])
 }
 
-const cleanupOrderItemCustomUploads = async (itemId) => {
+const getOrderItemCustomUploadPaths = async (itemId) => {
   const { data: uploads } = await supabase
     .from("custom_uploads")
     .select("image_url")
     .eq("order_item_id", itemId)
 
-  const paths = (uploads || [])
+  return (uploads || [])
     .map((row) => extractCustomUploadPath(row.image_url))
     .filter(Boolean)
+}
 
-  if (paths.length > 0) {
-    await supabase.storage.from(CUSTOM_UPLOADS_BUCKET).remove(paths).catch((err) => {
-      console.error("Custom upload storage cleanup error:", err)
-    })
-  }
+const removeCustomUploadPaths = async (paths) => {
+  if (!paths.length) return
+
+  await supabase.storage.from(CUSTOM_UPLOADS_BUCKET).remove(paths).catch((err) => {
+    console.error("Custom upload storage cleanup error:", err)
+  })
 }
 
 export const getCartItemCount = async (userId) => {
@@ -483,7 +541,7 @@ export const updateCartItemQuantity = async ({ itemId, orderId, quantity }) => {
   const nextQuantity = Math.max(0, Number(quantity) || 0)
 
   if (nextQuantity === 0) {
-    await cleanupOrderItemCustomUploads(itemId)
+    const uploadPaths = await getOrderItemCustomUploadPaths(itemId)
 
     const { error } = await supabase
       .from("order_items")
@@ -491,6 +549,8 @@ export const updateCartItemQuantity = async ({ itemId, orderId, quantity }) => {
       .eq("id", itemId)
 
     if (error) throw error
+
+    await removeCustomUploadPaths(uploadPaths)
   } else {
     const { data: item, error: itemError } = await supabase
       .from("order_items")
@@ -520,7 +580,7 @@ export const updateCartItemQuantity = async ({ itemId, orderId, quantity }) => {
 }
 
 export const removeCartItem = async ({ itemId, orderId }) => {
-  await cleanupOrderItemCustomUploads(itemId)
+  const uploadPaths = await getOrderItemCustomUploadPaths(itemId)
 
   const { error } = await supabase
     .from("order_items")
@@ -529,6 +589,7 @@ export const removeCartItem = async ({ itemId, orderId }) => {
 
   if (error) throw error
 
+  await removeCustomUploadPaths(uploadPaths)
   await recalculateOrderTotal(orderId)
   notifyCartUpdated()
 }

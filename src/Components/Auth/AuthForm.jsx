@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { FcGoogle } from "react-icons/fc";
 import { useNavigate } from "react-router-dom";
 import LOGO from "../../assets/puchi_logo_tran.svg";
@@ -7,6 +7,7 @@ import "./auth.css";
 
 function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
   const navigate = useNavigate();
+  const idPrefix = useId();
   const [mode, setMode] = useState(initialMode === "signup" ? "signup" : "login");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -72,9 +73,14 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
         return;
       }
 
+      if (!firstName.trim() || !lastName.trim()) {
+        setAuthError("Please enter your first and last name.");
+        return;
+      }
+
       const phoneDigits = phone.replace(/\D/g, "");
       if (phoneDigits.length < 10 || phoneDigits.length > 15) {
-        setAuthError("Please enter a valid 10-digit phone number.");
+        setAuthError("Please enter a valid phone number (10-15 digits).");
         return;
       }
 
@@ -125,15 +131,20 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
       ? `${window.location.origin}${redirectTo.startsWith("/") ? redirectTo : `/${redirectTo}`}`
       : window.location.href;
 
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: oauthRedirect,
-      },
-    });
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: oauthRedirect,
+        },
+      });
 
-    if (error) {
-      setAuthError(error.message);
+      if (error) {
+        setAuthError(error.message);
+        setIsGoogleSubmitting(false);
+      }
+    } catch (error) {
+      setAuthError(error?.message || "Could not open Google sign-in. Please try again.");
       setIsGoogleSubmitting(false);
     }
   };
@@ -147,19 +158,21 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
         {isForgot ? "Reset Password" : isLogin ? "Welcome Back!" : "Join Puchi Puchi"}
       </h4>
 
-      <div className="flex align-center w-100 switch-btn-container br-15 mb-2">
-        <button type="button" className={`flex-1 sm ${isLogin ? "active" : ""}`} onClick={() => switchAuthMode("login")}>Log In</button>
-        <button type="button" className={`flex-1 sm ${isSignup ? "active" : ""}`} onClick={() => switchAuthMode("signup")}>Sign Up</button>
-      </div>
+      {!isForgot && (
+        <div className="flex align-center w-100 switch-btn-container br-15 mb-2">
+          <button type="button" className={`flex-1 sm ${isLogin ? "active" : ""}`} onClick={() => switchAuthMode("login")}>Log In</button>
+          <button type="button" className={`flex-1 sm ${isSignup ? "active" : ""}`} onClick={() => switchAuthMode("signup")}>Sign Up</button>
+        </div>
+      )}
 
       <form className="w-100 auth-fields" onSubmit={handleAuth}>
         {isSignup && (
           <>
             <div className="auth-field-row">
               <fieldset className="w-100">
-                <label htmlFor="firstName">First Name</label>
+                <label htmlFor={`${idPrefix}-firstName`}>First Name</label>
                 <input
-                  id="firstName"
+                  id={`${idPrefix}-firstName`}
                   name="firstName"
                   className="w-100 mt-05"
                   type="text"
@@ -172,9 +185,9 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
               </fieldset>
 
               <fieldset className="w-100">
-                <label htmlFor="lastName">Last Name</label>
+                <label htmlFor={`${idPrefix}-lastName`}>Last Name</label>
                 <input
-                  id="lastName"
+                  id={`${idPrefix}-lastName`}
                   name="lastName"
                   className="w-100 mt-05"
                   type="text"
@@ -188,9 +201,9 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
             </div>
 
             <fieldset className="w-100">
-              <label htmlFor="phone">Phone</label>
+              <label htmlFor={`${idPrefix}-phone`}>Phone</label>
               <input
-                id="phone"
+                id={`${idPrefix}-phone`}
                 name="phone"
                 className="w-100 mt-05"
                 type="tel"
@@ -206,9 +219,9 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
         )}
 
         <fieldset className="w-100">
-          <label htmlFor="email">Email</label>
+          <label htmlFor={`${idPrefix}-email`}>Email</label>
           <input
-            id="email"
+            id={`${idPrefix}-email`}
             name="email"
             className="w-100 mt-05"
             type="email"
@@ -222,9 +235,9 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
 
         {!isForgot && (
           <fieldset className="w-100">
-            <label htmlFor="password">Password</label>
+            <label htmlFor={`${idPrefix}-password`}>Password</label>
             <input
-              id="password"
+              id={`${idPrefix}-password`}
               name="password"
               className="w-100 mt-05"
               type="password"
@@ -240,9 +253,9 @@ function AuthForm({ initialMode = "login", onAuthSuccess, redirectTo = null }) {
 
         {isSignup && (
           <fieldset className="w-100">
-            <label htmlFor="confirmPassword">Confirm Password</label>
+            <label htmlFor={`${idPrefix}-confirmPassword`}>Confirm Password</label>
             <input
-              id="confirmPassword"
+              id={`${idPrefix}-confirmPassword`}
               name="confirmPassword"
               className="w-100 mt-05"
               type="password"

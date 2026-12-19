@@ -32,6 +32,8 @@ function Shop() {
   const searchTerm = searchParams.get('search')?.trim() || ''
   const selectedCategory = normalizeCategory(searchParams.get('category')) || 'all'
   const sortOrder = searchParams.get('sort') || 'newest'
+  const filterParam = searchParams.get('filter') || ''
+  const newArrivalsOnly = filterParam === 'new-arrivals'
   const inStockOnly = searchParams.get('inStock') === '1'
   const [products, setProducts] = useState([])
   const storeSettings = useStoreSettings()
@@ -78,7 +80,7 @@ function Shop() {
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE)
-  }, [selectedCategory, searchTerm, sortOrder, inStockOnly])
+  }, [selectedCategory, searchTerm, sortOrder, inStockOnly, newArrivalsOnly])
 
   const updateFilterParam = (key, value) => {
     const next = new URLSearchParams(searchParams)
@@ -118,6 +120,7 @@ function Shop() {
       )
 
       if (!matchesCategory) return false
+      if (newArrivalsOnly && !product.is_new_arrival) return false
       if (inStockOnly && !isProductAvailable(product, storeSettings)) return false
       if (!normalizedSearchTerm) return true
 
@@ -144,7 +147,7 @@ function Shop() {
     }
 
     return filtered
-  }, [products, selectedCategory, searchTerm, inStockOnly, sortOrder, storeSettings])
+  }, [products, selectedCategory, searchTerm, inStockOnly, newArrivalsOnly, sortOrder, storeSettings])
 
   const visibleProducts = filteredProducts.slice(0, visibleCount)
   const hasMoreProducts = visibleProducts.length < filteredProducts.length
@@ -182,12 +185,24 @@ function Shop() {
       </section>
 
       <section className="shop-collection" aria-label="Product collection">
-        {searchTerm && (
+        {(searchTerm || newArrivalsOnly) && (
           <div className="shop-search-summary">
             <p>
-              Search results for <strong>{searchTerm}</strong>
+              {searchTerm
+                ? <>Search results for <strong>{searchTerm}</strong>{newArrivalsOnly ? ' in New Arrivals' : ''}</>
+                : <>Showing <strong>New Arrivals</strong></>}
             </p>
-            <button type="button" onClick={() => updateFilterParam('search', '')}>
+            <button
+              type="button"
+              onClick={() => {
+                if (searchTerm) {
+                  updateFilterParam('search', '')
+                  window.dispatchEvent(new Event('puchi-clear-search'))
+                } else {
+                  updateFilterParam('filter', '')
+                }
+              }}
+            >
               Clear
             </button>
           </div>
@@ -211,7 +226,7 @@ function Shop() {
         {!loading && !errorMessage && products.length > 0 && (
           <div className="shop-toolbar">
             <span className="shop-result-count">
-              Showing {visibleProducts.length} of {filteredProducts.length} figurine{filteredProducts.length === 1 ? '' : 's'}
+              {`Showing ${visibleProducts.length} of ${filteredProducts.length} ${filteredProducts.length === 1 ? 'figurine' : 'figurines'}`}
             </span>
 
             <div className="shop-toolbar-controls">
@@ -288,7 +303,7 @@ function Shop() {
                   className="secondary"
                   onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
                 >
-                  Show More Figurines ({filteredProducts.length - visibleProducts.length} more)
+                  {`Show More Figurines (${filteredProducts.length - visibleProducts.length} more)`}
                 </button>
               </div>
             )}

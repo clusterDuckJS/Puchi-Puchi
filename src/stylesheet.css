@@ -234,7 +234,8 @@ textarea {
   }
 
   &:focus-visible {
-    outline: none;
+    outline: 2px solid rgb(221 95 137 / 45%);
+    outline-offset: 2px;
     border: 1px solid var(--color-primary);
   }
 }

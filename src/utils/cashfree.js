@@ -27,10 +27,16 @@ export const openCashfreeCheckout = async (paymentSessionId) => {
   const Cashfree = await loadCashfreeSdk()
   const cashfree = Cashfree({ mode: "production" })
 
-  return cashfree.checkout({
+  const result = await cashfree.checkout({
     paymentSessionId,
     redirectTarget: "_self",
   })
+
+  if (result?.error) {
+    throw new Error(result.error.message || "Could not open Cashfree checkout. Please try again.")
+  }
+
+  return result
 }
 
 export const getFunctionErrorMessage = async (error) => {

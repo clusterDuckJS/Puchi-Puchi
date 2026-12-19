@@ -24,6 +24,7 @@ import {
   ORDER_STAGE_OPTIONS,
   ORDER_TRACKING_CARRIERS,
 } from "../../utils/orders";
+import { getVariantDisplayPrice } from "../../utils/products";
 import { supabase } from "../../utils/supabase";
 import { formatWorkingDaysLabel, useStoreSettings } from "../../utils/storeSettings";
 import { centsToRupees, currency, getProfileName, rupeesToCents } from "./adminUtils";
@@ -40,7 +41,7 @@ const createBlankOrderLine = (products = []) => {
   const firstProduct = products.find((p) => p.is_active !== false) || products[0] || null;
   const variants = (firstProduct?.product_variants || []).filter((v) => v.is_active !== false);
   const firstVariant = variants[0] || firstProduct?.product_variants?.[0] || null;
-  const basePricePaise = firstVariant?.discount_price || firstVariant?.price || 0;
+  const basePricePaise = getVariantDisplayPrice(firstVariant) ?? 0;
 
   return {
     key: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -145,6 +146,10 @@ function AddOrderModal({ open, onClose, onCreated }) {
     ]).then(([productsRes, profilesRes]) => {
       if (!active) return;
 
+      if (productsRes.error || profilesRes.error) {
+        setError(productsRes.error?.message || profilesRes.error?.message || "Could not load catalog or customers.");
+      }
+
       const loadedProducts = productsRes.data || [];
       setProducts(loadedProducts);
       setCustomers(profilesRes.data || []);
@@ -239,7 +244,7 @@ function AddOrderModal({ open, onClose, onCreated }) {
     const product = productsById.get(nextProductId);
     const activeVariants = (product?.product_variants || []).filter((v) => v.is_active !== false);
     const firstVariant = activeVariants[0] || product?.product_variants?.[0] || null;
-    const pricePaise = firstVariant?.discount_price || firstVariant?.price || 0;
+    const pricePaise = getVariantDisplayPrice(firstVariant) ?? 0;
 
     updateLine(lineKey, {
       productId: nextProductId,
@@ -251,7 +256,7 @@ function AddOrderModal({ open, onClose, onCreated }) {
   const handleVariantSelect = (lineKey, productId, nextVariantId) => {
     const product = productsById.get(productId);
     const variant = (product?.product_variants || []).find((v) => v.id === nextVariantId);
-    const pricePaise = variant?.discount_price || variant?.price || 0;
+    const pricePaise = getVariantDisplayPrice(variant) ?? 0;
 
     updateLine(lineKey, {
       variantId: nextVariantId,
@@ -511,16 +516,43 @@ function AddOrderModal({ open, onClose, onCreated }) {
           Boolean(line.whatsappNumber.trim());
 
         if (hasCustomFields && createdItem?.id) {
+          const selectedAddOns = [];
+          const trimmedBaseText = line.baseText.trim().slice(0, 40);
+          if (trimmedBaseText && line.customTextType === "name_plate") {
+            selectedAddOns.push({
+              id: "name_plate",
+              label: "Add name plate",
+              price: CUSTOM_BASE_FEE,
+              text: trimmedBaseText,
+            });
+          } else if (trimmedBaseText && line.customTextType === "name") {
+            selectedAddOns.push({
+              id: "custom_name",
+              label: "Add name on base",
+              price: 0,
+              text: trimmedBaseText,
+            });
+          }
+          if (line.productBox) {
+            selectedAddOns.push({
+              id: "product_box",
+              label: "Add gift / product box",
+              price: GIFT_BOX_FEE,
+              text: null,
+            });
+          }
+
           const { error: customError } = await supabase
             .from("custom_uploads")
             .insert({
               order_item_id: createdItem.id,
               image_url: line.imageUrl.trim() || null,
               whatsapp_number: (line.whatsappNumber || customerPhone).trim().slice(0, 32) || null,
-              base_text: line.baseText.trim().slice(0, 40) || null,
+              base_text: trimmedBaseText || null,
               base_fee: line.addOnFeePaise,
               custom_text_type: line.customTextType,
               product_box: Boolean(line.productBox),
+              selected_add_ons: selectedAddOns,
               status: "approved",
             });
 
@@ -700,7 +732,7 @@ function AddOrderModal({ open, onClose, onCreated }) {
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   required
-                  autofocus
+                  autoFocus
                 />
               </div>
 

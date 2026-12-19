@@ -16,17 +16,21 @@ function Header({ profile, user }) {
   const [openAuth, setOpenAuth] = useState(false);
   const [authMode, setAuthMode] = useState("login");
   const [openMenu, setOpenMenu] = useState(false);
-  const [searchDraft, setSearchDraft] = useState(null);
-  const [openSearchInput, setOpenSearchInput] = useState(false);
+  const [searchDraftState, setSearchDraftState] = useState(null);
+  const [openSearchPath, setOpenSearchPath] = useState("");
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const { storePaused } = useStoreSettings();
   const searchInputRef = useRef(null);
+  const searchDebounceRef = useRef(null);
   const firstName = profile?.first_name || user?.user_metadata?.first_name;
   const shopSearchQuery = location.pathname === "/shop"
     ? (new URLSearchParams(location.search).get("search") || "")
     : "";
-  const searchQuery = searchDraft !== null ? searchDraft : shopSearchQuery;
+  const searchQuery = searchDraftState && searchDraftState.path === location.pathname
+    ? searchDraftState.value
+    : shopSearchQuery;
+  const openSearchInput = openSearchPath === location.pathname;
   const openSearch = openSearchInput || Boolean(shopSearchQuery);
 
   useEffect(() => {
@@ -90,12 +94,42 @@ function Header({ profile, user }) {
     }
   }, [openSearchInput]);
 
+  useEffect(() => {
+    if (searchDebounceRef.current) {
+      window.clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const handleSearchClear = () => {
+      if (searchDebounceRef.current) {
+        window.clearTimeout(searchDebounceRef.current);
+        searchDebounceRef.current = null;
+      }
+      setSearchDraftState(null);
+      setOpenSearchPath("");
+    };
+
+    window.addEventListener("puchi-clear-search", handleSearchClear);
+    return () => {
+      window.removeEventListener("puchi-clear-search", handleSearchClear);
+      if (searchDebounceRef.current) {
+        window.clearTimeout(searchDebounceRef.current);
+      }
+    };
+  }, []);
+
   const closeMobileMenu = () => {
     setOpenMenu(false);
   };
 
   const openAuthModal = (mode) => {
     closeMobileMenu();
+    if (!user && location.pathname === "/profile") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     setAuthMode(mode);
     setOpenAuth(true);
   };
@@ -110,23 +144,33 @@ function Header({ profile, user }) {
   const submitSearch = (event) => {
     event.preventDefault();
 
+    if (searchDebounceRef.current) {
+      window.clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+
     const query = searchQuery.trim();
 
     if (!query) {
-      setOpenSearchInput(true);
+      setOpenSearchPath(location.pathname);
       searchInputRef.current?.focus();
       return;
     }
 
-    setSearchDraft(null);
+    setSearchDraftState(null);
     navigateToSearch(query);
     closeMobileMenu();
   };
 
   const handleSearchButtonClick = () => {
     if (!openSearch) {
-      setOpenSearchInput(true);
+      setOpenSearchPath(location.pathname);
       return;
+    }
+
+    if (searchDebounceRef.current) {
+      window.clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
     }
 
     const query = searchQuery.trim();
@@ -136,17 +180,25 @@ function Header({ profile, user }) {
       return;
     }
 
-    setSearchDraft(null);
+    setSearchDraftState(null);
     navigateToSearch(query);
     closeMobileMenu();
   };
 
   const handleSearchChange = (event) => {
     const nextQuery = event.target.value;
-    setSearchDraft(nextQuery);
+    setSearchDraftState({ path: location.pathname, value: nextQuery });
+
+    if (searchDebounceRef.current) {
+      window.clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
 
     if (location.pathname === "/shop") {
-      navigateToSearch(nextQuery, { replace: true });
+      searchDebounceRef.current = window.setTimeout(() => {
+        navigateToSearch(nextQuery, { replace: true });
+        searchDebounceRef.current = null;
+      }, 300);
     }
   };
 
@@ -221,8 +273,15 @@ function Header({ profile, user }) {
                     aria-label="Search products"
                     onKeyDown={(event) => {
                       if (event.key === "Escape") {
-                        setOpenSearchInput(false);
-                        setSearchDraft(null);
+                        if (searchDebounceRef.current) {
+                          window.clearTimeout(searchDebounceRef.current);
+                          searchDebounceRef.current = null;
+                        }
+                        setOpenSearchPath("");
+                        setSearchDraftState(null);
+                        if (location.pathname === "/shop" && shopSearchQuery) {
+                          navigate("/shop", { replace: true });
+                        }
                       }
                     }}
                   />
@@ -247,14 +306,15 @@ function Header({ profile, user }) {
                 <button
                   className="logout-btn"
                   type="button"
+                  aria-label="Log out"
+                  title="Log out"
                   onClick={() => {
                     closeMobileMenu();
                     handleLogout();
                   }}
                   disabled={isLoggingOut}
                 >
-                  <LuLogOut size={18}/>
-                  {/* <span>{isLoggingOut ? "Logging out" : "Log out"}</span> */}
+                  <LuLogOut size={18} aria-hidden="true" />
                 </button>
               </>
             ) : (
@@ -272,14 +332,6 @@ function Header({ profile, user }) {
                   onClick={() => openAuthModal("signup")}
                 >
                   Sign Up
-                </button>
-                <button
-                  className="header-icon-btn"
-                  type="button"
-                  aria-label="Account"
-                  onClick={() => openAuthModal("login")}
-                >
-                  <LuUser />
                 </button>
               </>
             )}

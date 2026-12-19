@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { NavLink, useSearchParams } from "react-router-dom"
 import { LuCircleAlert, LuCircleCheck, LuLoaderCircle, LuRefreshCw } from "react-icons/lu"
 import { notifyCartUpdated } from "../../utils/cart"
+import { getFunctionErrorMessage } from "../../utils/cashfree"
 import { isTimeoutError, withRequestTimeout } from "../../utils/request"
 import { useStoreSettings } from "../../utils/storeSettings"
 import { supabase } from "../../utils/supabase"
@@ -27,6 +28,21 @@ const statusCopy = {
     message: "This payment session expired before completion.",
     tone: "error",
   },
+  FAILED: {
+    title: "Payment failed",
+    message: "This payment did not go through. You can return to your cart to try again.",
+    tone: "error",
+  },
+  TERMINATED: {
+    title: "Payment terminated",
+    message: "This payment session was terminated before completion.",
+    tone: "error",
+  },
+  CANCELLED: {
+    title: "Payment cancelled",
+    message: "This payment was cancelled before completion.",
+    tone: "error",
+  },
 }
 
 function PaymentStatus() {
@@ -38,9 +54,15 @@ function PaymentStatus() {
   const [requiresAuth, setRequiresAuth] = useState(false)
   const pollCountRef = useRef(0)
   const pollTimerRef = useRef(null)
+  const isMountedRef = useRef(true)
   const orderId = searchParams.get("order_id")
 
   const verifyPayment = useCallback(async ({ isAutoPoll = false } = {}) => {
+    if (pollTimerRef.current) {
+      window.clearTimeout(pollTimerRef.current)
+      pollTimerRef.current = null
+    }
+
     if (!orderId) {
       setErrorMessage("We could not find a Cashfree order id in this return link.")
       setLoading(false)
@@ -61,6 +83,7 @@ function PaymentStatus() {
       }))
 
       if (error) throw error
+      if (!isMountedRef.current) return
 
       setResult(data)
 
@@ -77,33 +100,43 @@ function PaymentStatus() {
       if (data?.order_status === "ACTIVE" && pollCountRef.current < MAX_AUTO_POLLS) {
         pollCountRef.current += 1
         pollTimerRef.current = window.setTimeout(() => {
-          verifyPayment({ isAutoPoll: true })
+          if (isMountedRef.current) {
+            verifyPayment({ isAutoPoll: true })
+          }
         }, AUTO_POLL_DELAY_MS)
       }
     } catch (error) {
+      if (!isMountedRef.current) return
       console.error("Payment verification error:", error)
       const status = error?.context?.status
       if (status === 401) {
         setRequiresAuth(true)
         setErrorMessage("Please log in to your Puchi Puchi account to view and verify this payment status.")
       } else {
+        const functionMessage = await getFunctionErrorMessage(error)
+        if (!isMountedRef.current) return
         setErrorMessage(
           isTimeoutError(error)
             ? "Payment verification is taking too long. Please refresh in a moment."
-            : error.message || "We could not verify this payment."
+            : functionMessage || "We could not verify this payment."
         )
       }
     } finally {
-      setLoading(false)
+      if (isMountedRef.current) {
+        setLoading(false)
+      }
     }
   }, [orderId])
 
   useEffect(() => {
+    isMountedRef.current = true
     verifyPayment()
 
     return () => {
+      isMountedRef.current = false
       if (pollTimerRef.current) {
         window.clearTimeout(pollTimerRef.current)
+        pollTimerRef.current = null
       }
     }
   }, [verifyPayment])
@@ -148,10 +181,12 @@ function PaymentStatus() {
             )}
             <h1>{copy.title}</h1>
             <p>{copy.message}</p>
-            {(formattedOrderNumber || result?.order_amount) && (
+            {(formattedOrderNumber || (result?.order_amount !== undefined && result?.order_amount !== null && Number(result.order_amount) > 0)) && (
               <div className="payment-status-meta">
                 {formattedOrderNumber && <span>Order {formattedOrderNumber}</span>}
-                {result?.order_amount && <span>Amount: ₹{Number(result.order_amount).toLocaleString("en-IN")}</span>}
+                {result?.order_amount !== undefined && result?.order_amount !== null && Number(result.order_amount) > 0 && (
+                  <span>Amount: ₹{Number(result.order_amount).toLocaleString("en-IN")}</span>
+                )}
               </div>
             )}
           </>
@@ -168,7 +203,9 @@ function PaymentStatus() {
           ) : (
             <>
               {requiresAuth && (
-                <NavLink to="/profile">Log In to Account</NavLink>
+                <NavLink to={`/profile?redirect=${encodeURIComponent(`/payment-status?order_id=${orderId || ""}`)}`}>
+                  Log In to Account
+                </NavLink>
               )}
               {!loading && orderId && (
                 <button type="button" onClick={() => verifyPayment()}>

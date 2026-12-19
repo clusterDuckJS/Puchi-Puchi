@@ -14,7 +14,7 @@ const hasHtmlTags = (value) => /<\/?[a-z][\s\S]*>/i.test(String(value || ""));
 const isSafeImageSource = (value) => {
   const source = String(value || "").trim();
 
-  return source.startsWith("/") || /^https:\/\//i.test(source);
+  return (source.startsWith("/") && !source.startsWith("//")) || /^https:\/\//i.test(source);
 };
 
 const textToHtml = (value) => String(value || "")

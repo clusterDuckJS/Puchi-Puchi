@@ -34,7 +34,7 @@ const resolveSafeSiteUrl = (envSiteUrl?: string | null, originHeader?: string | 
     try {
       const parsed = new URL(originHeader)
       const isAllowed =
-        parsed.origin === DEFAULT_SITE_URL ||
+        ALLOWED_ORIGINS.has(parsed.origin) ||
         parsed.hostname === "localhost" ||
         parsed.hostname === "127.0.0.1"
 
@@ -48,11 +48,19 @@ const resolveSafeSiteUrl = (envSiteUrl?: string | null, originHeader?: string | 
 }
 
 const getAuthoritativeVariantPrice = (variant: { price?: number | null; discount_price?: number | null } | null) => {
-  const discountPrice = Number(variant?.discount_price)
-  if (Number.isFinite(discountPrice) && discountPrice > 0) return Math.round(discountPrice)
-
   const regularPrice = Number(variant?.price)
-  return Number.isFinite(regularPrice) && regularPrice > 0 ? Math.round(regularPrice) : 0
+  const validRegularPrice = Number.isFinite(regularPrice) && regularPrice > 0 ? Math.round(regularPrice) : 0
+  const discountPrice = Number(variant?.discount_price)
+
+  if (
+    Number.isFinite(discountPrice) &&
+    discountPrice > 0 &&
+    (validRegularPrice === 0 || discountPrice < validRegularPrice)
+  ) {
+    return Math.round(discountPrice)
+  }
+
+  return validRegularPrice
 }
 
 const buildJsonResponse = (body: Record<string, unknown>, status = 200, origin?: string | null) =>
@@ -247,6 +255,8 @@ serve(async (request) => {
 
   let subtotal = 0
   let hasCustomItems = false
+  let customItemsQuantity = 0
+  let pricesUpdated = false
 
   for (const item of items || []) {
     if (!item.variant_id) continue
@@ -302,7 +312,12 @@ serve(async (request) => {
           (selectedId && String(cfg?.id || "") === selectedId) ||
           (selectedLabel && String(cfg?.label || "").trim().toLowerCase() === selectedLabel)
         ))
-        if (!matched) continue
+        if (!matched) {
+          const missingLabel = String(selected?.label || selected?.id || "add-on")
+          return jsonResponse({
+            error: `The "${missingLabel}" option for ${itemName} is no longer available. Please remove it from your cart and re-add the item.`,
+          }, 400)
+        }
         const dedupeKey = String(matched.id || matched.label || "")
         if (seenSelected.has(dedupeKey)) continue
         seenSelected.add(dedupeKey)
@@ -331,6 +346,7 @@ serve(async (request) => {
     const authoritativeUnitPrice = baseVariantPrice + authoritativeAddOnFee
 
     if (item.price !== authoritativeUnitPrice) {
+      pricesUpdated = true
       const { error: priceSyncError } = await serviceClient
         .from("order_items")
         .update({ price: authoritativeUnitPrice })
@@ -357,6 +373,7 @@ serve(async (request) => {
     const isCustomItem = isCustomProductRecord(product)
     if (isCustomItem) {
       hasCustomItems = true
+      customItemsQuantity += quantity
     }
 
     const current = variantQuantities.get(item.variant_id)
@@ -370,10 +387,28 @@ serve(async (request) => {
     })
   }
 
+  if (pricesUpdated) {
+    return jsonResponse({
+      error: "Prices for one or more items in your cart have changed. Please review your updated cart total and try checkout again.",
+    }, 409)
+  }
+
   if (hasCustomItems) {
     const { data: availability, error: availabilityError } = await serviceClient.rpc("get_custom_order_availability")
-    if (!availabilityError && availability && Number(availability.remaining_slots ?? 0) <= 0) {
+    if (availabilityError || !availability) {
+      console.error("Custom order availability check failed:", availabilityError)
+      return jsonResponse({ error: "Could not verify monthly custom order capacity right now. Please try again in a moment." }, 503)
+    }
+
+    const remainingSlots = Math.max(0, Number(availability.remaining_slots ?? 0))
+    if (remainingSlots <= 0) {
       return jsonResponse({ error: "Custom order slots are full for this month." }, 400)
+    }
+
+    if (customItemsQuantity > remainingSlots) {
+      return jsonResponse({
+        error: `We can only accommodate ${remainingSlots} more custom ${remainingSlots === 1 ? "order" : "orders"} this month. Please adjust your cart quantity.`,
+      }, 400)
     }
   }
 

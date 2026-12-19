@@ -31,6 +31,7 @@ import {
   getLowestPricedVariant,
   getProductAddOns,
   getVariantDiscountPercent,
+  getVariantDisplayPrice,
   isCustomProduct,
   parseListField,
   PRODUCT_PLACEHOLDER_IMAGE,
@@ -104,18 +105,35 @@ const StarRating = ({ rating }) => (
   </div>
 )
 
-function ProductReviews({ productId, productName, onStatsChange }) {
+function ProductReviews({ productId, productName, onStatsChange, onOpenAuth }) {
   const reviewImageInputRef = useRef(null)
   const formHeadingId = useId()
   const [reviews, setReviews] = useState([])
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState("")
+  const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [form, setForm] = useState(createBlankReviewForm)
   const [formStatus, setFormStatus] = useState("")
   const [formError, setFormError] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [reviewImageFile, setReviewImageFile] = useState(null)
   const [reviewImagePreview, setReviewImagePreview] = useState("")
+
+  useEffect(() => {
+    let active = true
+    getCurrentUserId()
+      .then((uid) => { if (active) setIsLoggedIn(Boolean(uid)) })
+      .catch(() => { if (active) setIsLoggedIn(false) })
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setIsLoggedIn(Boolean(session?.user?.id))
+    })
+
+    return () => {
+      active = false
+      listener.subscription.unsubscribe()
+    }
+  }, [])
 
   useEffect(() => () => {
     if (reviewImagePreview) URL.revokeObjectURL(reviewImagePreview)
@@ -189,9 +207,10 @@ function ProductReviews({ productId, productName, onStatsChange }) {
       return
     }
 
-    if (!file.type.startsWith("image/")) {
+    const fileType = String(file.type || "").toLowerCase()
+    if (!fileType.startsWith("image/") || fileType === "image/svg+xml") {
       clearReviewImage()
-      setFormError("Please choose an image file.")
+      setFormError("Please choose a JPG, PNG, WEBP, GIF, or AVIF image file.")
       return
     }
 
@@ -295,10 +314,10 @@ function ProductReviews({ productId, productName, onStatsChange }) {
               </header>
               <StarRating rating={review.rating} />
               <p>{review.review_text}</p>
-              {review.review_image_url && (
+              {String(review.review_image_url || "").trim() && (
                 <img
                   className="product-review-image"
-                  src={review.review_image_url}
+                  src={String(review.review_image_url).trim()}
                   alt={`Photo shared by ${review.reviewer_first_name}`}
                   loading="lazy"
                 />
@@ -316,6 +335,14 @@ function ProductReviews({ productId, productName, onStatsChange }) {
 
       <form className="product-review-form" aria-labelledby={formHeadingId} onSubmit={submitReview}>
         <h3 id={formHeadingId}>Leave a review</h3>
+        {!isLoggedIn && (
+          <div className="product-review-message" role="status" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
+            <span>Please log in to submit a review.</span>
+            <button type="button" className="secondary sm" onClick={() => onOpenAuth?.()}>
+              Log In
+            </button>
+          </div>
+        )}
         <div className="product-review-form-grid">
           <label>
             First name
@@ -431,6 +458,7 @@ function ProductDetails() {
       setLoading(true)
       setProduct(null)
       setProductError("")
+      setReviewStats({ count: 0, average: 0 })
 
       try {
         const data = await fetchProductDetailsByKey(productKey, {
@@ -483,9 +511,9 @@ function ProductDetails() {
   useEffect(() => {
     const variants = product?.product_variants || []
     const activeVariants = variants.filter((variant) => variant.is_active !== false)
-    const lowestPricedVariant = getLowestPricedVariant(activeVariants) || getLowestPricedVariant(variants)
+    const lowestPricedVariant = getLowestPricedVariant(activeVariants)
     const savedDraft = readProductDraft(product?.id)
-    const draftVariantValid = savedDraft?.selectedVariantId && variants.some((v) => v.id === savedDraft.selectedVariantId)
+    const draftVariantValid = savedDraft?.selectedVariantId && activeVariants.some((v) => v.id === savedDraft.selectedVariantId)
 
     setSelectedVariantId(draftVariantValid ? savedDraft.selectedVariantId : (lowestPricedVariant?.id || null))
     setSelectedImageIndex(0)
@@ -501,11 +529,11 @@ function ProductDetails() {
 
     if (product?.id && trackedViewProductIdRef.current !== product.id) {
       trackedViewProductIdRef.current = product.id
-      const trackedVariant = variants.find((item) => item.id === (draftVariantValid ? savedDraft.selectedVariantId : lowestPricedVariant?.id)) || lowestPricedVariant
+      const trackedVariant = activeVariants.find((item) => item.id === (draftVariantValid ? savedDraft.selectedVariantId : lowestPricedVariant?.id)) || lowestPricedVariant
       trackViewItem({
         product,
         variant: trackedVariant,
-        pricePaise: trackedVariant?.discount_price || trackedVariant?.price || 0,
+        pricePaise: getVariantDisplayPrice(trackedVariant) ?? 0,
       })
     }
   }, [product])
@@ -513,14 +541,14 @@ function ProductDetails() {
   useEffect(() => {
     let isCurrent = true
 
-    const loadWishlistStatus = async () => {
+    const loadWishlistStatus = async (userIdOverride) => {
       if (!product?.id) {
         if (isCurrent) setIsWishlisted(false)
         return
       }
 
       try {
-        const userId = await getCurrentUserId()
+        const userId = userIdOverride !== undefined ? userIdOverride : await getCurrentUserId()
         if (!userId || !isCurrent) {
           if (isCurrent) setIsWishlisted(false)
           return
@@ -535,8 +563,13 @@ function ProductDetails() {
 
     loadWishlistStatus()
 
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      loadWishlistStatus(session?.user?.id || null)
+    })
+
     return () => {
       isCurrent = false
+      listener.subscription.unsubscribe()
     }
   }, [product?.id])
 
@@ -606,7 +639,7 @@ function ProductDetails() {
   }
 
   const variants = (product.product_variants || []).filter((item) => item.is_active !== false)
-  const defaultVariant = getLowestPricedVariant(variants) || getLowestPricedVariant(product.product_variants || [])
+  const defaultVariant = getLowestPricedVariant(variants)
   const variant = variants.find((item) => item.id === selectedVariantId) || defaultVariant
   const regularPrice = Number(variant?.price || 0)
   const discountPrice = Number(variant?.discount_price || 0)
@@ -786,6 +819,7 @@ function ProductDetails() {
         quantity,
       })
       setCartMessage("Added to cart.")
+      setQuantity(1)
       setCustomImageFile(null)
       setCustomImagePreview("")
       setWhatsAppNumber("")
@@ -847,11 +881,15 @@ function ProductDetails() {
       return
     }
 
-    if (!file.type.startsWith("image/")) {
+    const fileType = String(file.type || "").toLowerCase()
+    const ext = String(file.name || "").split(".").pop()?.toLowerCase() || ""
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif"]
+    const allowedExts = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"]
+    if (!allowedTypes.includes(fileType) && !allowedExts.includes(ext)) {
       setCustomImageFile(null)
       setCustomImagePreview("")
       setInvalidField("customImage")
-      setCartError("Please upload an image file.")
+      setCartError("Please upload a JPG, PNG, WEBP, GIF, or HEIC image file.")
       event.target.value = ""
       return
     }
@@ -903,12 +941,12 @@ function ProductDetails() {
           </NavLink>
 
           {categories.length > 0 && (
-            <div className="product-breadcrumb-trail" aria-hidden="true">
-              <span>/</span>
+            <div className="product-breadcrumb-trail">
+              <span aria-hidden="true">/</span>
               <NavLink to={`/shop?category=${encodeURIComponent(categories[0].toLowerCase())}`}>
                 {categories[0]}
               </NavLink>
-              <span>/</span>
+              <span aria-hidden="true">/</span>
               <strong>{product.name}</strong>
             </div>
           )}
@@ -1144,7 +1182,7 @@ function ProductDetails() {
 
                 <div className="variant-options" role="listbox" aria-label="Product variants">
                   {variants.map((item) => {
-                    const itemPrice = item.discount_price || item.price || 0
+                    const itemPrice = getVariantDisplayPrice(item) ?? 0
                     const isSelected = item.id === variant?.id
                     const itemOutOfStock = !isMadeJustForYou && Number(item.stock ?? 0) <= 0
 
@@ -1209,7 +1247,7 @@ function ProductDetails() {
                       ref={customImageInputRef}
                       className="custom-upload-input"
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif"
                       aria-invalid={invalidField === "customImage"}
                       onChange={handleCustomImageChange}
                     />
@@ -1227,6 +1265,7 @@ function ProductDetails() {
                         placeholder="e.g. +91 98765 43210"
                         maxLength={32}
                         aria-invalid={invalidField === "whatsApp"}
+                        aria-required="true"
                         aria-describedby={`${whatsAppId}-help`}
                         required
                       />
@@ -1373,9 +1412,11 @@ function ProductDetails() {
         </div>
 
         <ProductReviews
+          key={product.id}
           productId={product.id}
           productName={product.name}
           onStatsChange={setReviewStats}
+          onOpenAuth={() => setOpenAuth(true)}
         />
 
         {relatedProducts.length > 0 && (

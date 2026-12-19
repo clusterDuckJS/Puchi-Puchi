@@ -4,6 +4,7 @@ import {
   addWorkingDays,
   formatOrderNumber,
   formatOrderStatus,
+  getOrderDueDate,
   getOrderStageIndex,
 } from "./orders.js";
 import {
@@ -544,4 +545,36 @@ test("custom product helpers, discount percentages, and store availability norma
       { id: "product_box", label: "Product box", price: 15000, text: "" },
     ],
   );
+});
+
+test("QA regression guards: discount ceiling, GA zero-discount fallback, priority due dates, and protocol-relative imgs", () => {
+  // Invalid discount >= regular price must fall back to regular price
+  assert.equal(getVariantDisplayPrice({ price: 50000, discount_price: 60000 }), 50000);
+  assert.equal(getVariantDisplayPrice({ price: 50000, discount_price: 50000 }), 50000);
+  assert.equal(getVariantDisplayPrice({ price: 50000, discount_price: 0 }), 50000);
+
+  // GA item must not treat discount_price: 0 as free
+  assert.equal(
+    buildGaItem({
+      product: { id: "p1", name: "Test" },
+      variant: { id: "v1", price: 49900, discount_price: 0 },
+    }).price,
+    499,
+  );
+  assert.equal(
+    buildGaItem({
+      product: { id: "p1", name: "Test" },
+      variant: { id: "v1", price: 49900, discount_price: 59900 },
+    }).price,
+    499,
+  );
+
+  // Order due date respects dynamic working days & priority crafting (2 working days)
+  const stdDue = getOrderDueDate({ created_at: "2026-11-30T10:00:00.000Z" }, 7);
+  assert.equal(stdDue?.toISOString().slice(0, 10), "2026-12-09");
+  const priDue = getOrderDueDate({ created_at: "2026-11-30T10:00:00.000Z", crafting_speed: "priority" }, 7);
+  assert.equal(priDue?.toISOString().slice(0, 10), "2026-12-02");
+
+  // richText blocks protocol-relative URLs when stripping/sanitizing (verified via no-DOM path)
+  assert.equal(sanitizeRichText('<img src="//evil.com/x.png">'), "");
 });

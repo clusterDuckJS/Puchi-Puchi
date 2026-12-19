@@ -1,5 +1,5 @@
 import './about.css'
-import { LuHeart, LuIndianRupee, LuSparkles, LuStar, LuUsers } from 'react-icons/lu'
+import { LuHeart, LuIndianRupee, LuSparkles, LuStar } from 'react-icons/lu'
 import LOGO from '../../assets/puchi_logo_tran.svg'
 
 function About() {

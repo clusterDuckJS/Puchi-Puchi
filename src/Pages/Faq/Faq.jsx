@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LuChevronDown,
   LuCreditCard,
@@ -22,8 +22,8 @@ const faqCategories = [
       {
         question: "How long does shipping take?",
         answer: (dispatchLabel) =>
-          `Our standard production and dispatch time is ${dispatchLabel}. In a hurry? You can opt to 'skip the queue' for a 50% surcharge, and we'll prioritize your design, printing, and painting to dispatch your mini within 48 hours!
-Once your figurine is on its way, Standard Delivery takes 3-6 days (which is free for orders above ₹1000). For a speedier arrival, our Priority Delivery takes just 2-3 days.`
+          `Our standard production and dispatch time is ${dispatchLabel}. In a hurry? You can opt to 'skip the queue' for a 50% surcharge, and we'll prioritize your design, printing, and painting to dispatch your mini within 2 working days (48 working hours)!
+Once your figurine is on its way, Standard Delivery takes 3-6 days (free for orders of ₹1,000 or more). For a speedier arrival, our Priority Delivery takes just 2-3 days.`
       },
       {
         question: "Do you ship internationally?",
@@ -33,7 +33,7 @@ Once your figurine is on its way, Standard Delivery takes 3-6 days (which is fre
       {
         question: "How much does shipping cost?",
         answer:
-          "Standard Delivery is Rs. 80 and Priority Delivery is Rs. 200. Orders over Rs. 1,000 qualify for free Standard Delivery.",
+          "Standard Delivery is ₹80 and Priority Delivery is ₹200. Orders of ₹1,000 or more qualify for free Standard Delivery.",
       },
       {
         question: "Can I track my order?",
@@ -112,12 +112,12 @@ If the unthinkable happens and it still arrives damaged, you are completely cove
       {
         question: "Will I receive an order confirmation?",
         answer:
-          "Yes, you will receive an email confirmation immediately after placing your order. You can also view all your orders and their live status in the 'My Orders' section of your Profile.",
+          "Yes, you will see an instant payment confirmation on screen right after checkout completes. You can also view all your orders and their live production status anytime in the 'My Orders' section of your Profile.",
       },
       {
-        question: "Do you offer gift wrapping?",
+        question: "Do you offer gift boxes?",
         answer:
-          "Yes! We offer premium gift wrapping with a cute kawaii theme. You can select this option at checkout. Each wrapped order includes a handwritten note card if you leave a message.",
+          "Yes! Eligible figurines include an optional gift / product box add-on right on the product page before you add the item to your cart.",
       },
     ],
   },
@@ -133,10 +133,21 @@ If the unthinkable happens and it still arrives damaged, you are completely cove
       },
       {
         question: "How do I initiate a return?",
-        answer: `To report a mini damaged in transit, simply reach out to me via WhatsApp (just click the 'Contact Us' button at the bottom of this page!). 
-
-* **With the Puchi Armor Guarantee:** Just send me your unboxing video! I will send you a free replacement even for minor damage and you don't even need to return the original figure.
-* **Without the Guarantee:** Send me your unboxing video on WhatsApp, and I will provide you with my return address. Please pack the figure carefully! If it sustains further damage during the return trip, your refund may be reduced or denied.`
+        answer: (
+          <div className="faq-answer-rich">
+            <p>
+              To report a mini damaged in transit, simply reach out to me via WhatsApp (just click the &apos;Contact Us&apos; button at the bottom of this page!).
+            </p>
+            <ul>
+              <li>
+                <strong>With the Puchi Armor Guarantee:</strong> Just send me your unboxing video! I will send you a free replacement even for minor damage and you don&apos;t even need to return the original figure.
+              </li>
+              <li>
+                <strong>Without the Guarantee:</strong> Send me your unboxing video on WhatsApp, and I will provide you with my return address. Please pack the figure carefully! If it sustains further damage during the return trip, your refund may be reduced or denied.
+              </li>
+            </ul>
+          </div>
+        ),
       },
       {
         question: "What if my figurine arrives damaged?",
@@ -160,15 +171,13 @@ If you added the Puchi Armor Guarantee, I'll get a free replacement started for 
 
 function Faq() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const tabRefs = useRef([]);
   const storeSettings = useStoreSettings();
   const dispatchLabel = formatWorkingDaysLabel(storeSettings?.customDispatchWorkingDays);
   const hashCategoryId = location.hash.replace("#", "");
   const hashTargetCategory = faqCategories.find((category) => category.id === hashCategoryId);
-  const [selectedCategory, setSelectedCategory] = useState(null);
-  const activeCategoryId =
-    selectedCategory && selectedCategory.hash === location.hash
-      ? selectedCategory.id
-      : hashTargetCategory?.id ?? faqCategories[0].id;
+  const activeCategoryId = hashTargetCategory?.id ?? faqCategories[0].id;
   const activeCategory = faqCategories.find((category) => category.id === activeCategoryId) ?? faqCategories[0];
 
   useEffect(() => {
@@ -182,7 +191,27 @@ function Faq() {
     }, 0);
 
     return () => window.clearTimeout(timer);
-  }, [hashTargetCategory]);
+  }, [hashTargetCategory, location.key]);
+
+  const selectCategory = (categoryId) => {
+    navigate(`${location.pathname}#${categoryId}`, { replace: true });
+  };
+
+  const handleTabKeyDown = (event, index) => {
+    let nextIndex = index;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % faqCategories.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + faqCategories.length) % faqCategories.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = faqCategories.length - 1;
+    else return;
+
+    event.preventDefault();
+    const targetCategory = faqCategories[nextIndex];
+    if (targetCategory) {
+      selectCategory(targetCategory.id);
+      tabRefs.current[nextIndex]?.focus();
+    }
+  };
 
   return (
     <main className="faq-page">
@@ -199,20 +228,23 @@ function Faq() {
 
       <section className="faq-content" aria-label="FAQ categories">
         <div className="faq-tabs" role="tablist" aria-label="FAQ categories">
-          {faqCategories.map((category) => {
+          {faqCategories.map((category, index) => {
             const Icon = category.icon;
             const isActive = category.id === activeCategory.id;
 
             return (
               <button
                 key={category.id}
+                ref={(el) => { tabRefs.current[index] = el; }}
                 id={`faq-tab-${category.id}`}
                 className={`faq-tab ${isActive ? "active" : ""}`}
                 type="button"
                 role="tab"
                 aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
                 aria-controls={`faq-panel-${category.id}`}
-                onClick={() => setSelectedCategory({ hash: location.hash, id: category.id })}
+                onClick={() => selectCategory(category.id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
               >
                 <Icon />
                 <span>{category.label}</span>
@@ -233,19 +265,25 @@ function Faq() {
           </div>
 
           <div className="faq-list">
-            {activeCategory.questions.map((item, index) => (
-              <details className="faq-item" key={item.question} open={index === 0}>
-                <summary>
-                  <span>{item.question}</span>
-                  <LuChevronDown />
-                </summary>
-                <p>
-                  {typeof item.answer === "function"
-                    ? item.answer(dispatchLabel)
-                    : item.answer}
-                </p>
-              </details>
-            ))}
+            {activeCategory.questions.map((item, index) => {
+              const renderedAnswer = typeof item.answer === "function"
+                ? item.answer(dispatchLabel)
+                : item.answer;
+
+              return (
+                <details className="faq-item" key={item.question} open={index === 0}>
+                  <summary>
+                    <span>{item.question}</span>
+                    <LuChevronDown />
+                  </summary>
+                  {typeof renderedAnswer === "string" ? (
+                    <p>{renderedAnswer}</p>
+                  ) : (
+                    renderedAnswer
+                  )}
+                </details>
+              );
+            })}
           </div>
         </div>
 
@@ -264,7 +302,7 @@ function Faq() {
             className="faq-contact-btn"
             href="https://wa.me/917907969115"
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
           >
             Contact Us
           </a>

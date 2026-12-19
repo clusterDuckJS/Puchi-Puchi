@@ -107,7 +107,7 @@ function CustomerInspectorDialog({ customer, onClose }) {
               className="admin-dialog-close-btn"
               onClick={onClose}
               aria-label="Close customer profile"
-              autofocus
+              autoFocus
             >
               <LuX aria-hidden="true" />
             </button>

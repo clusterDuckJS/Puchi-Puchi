@@ -14,11 +14,15 @@ function CustomReferenceLink({ value, label = "View uploaded reference", classNa
 
     if (!rawValue) {
       setResolvedUrl("");
+      setResolving(false);
+      setError("");
       return undefined;
     }
 
     if (isHttpUrl(rawValue)) {
       setResolvedUrl(rawValue);
+      setResolving(false);
+      setError("");
       return undefined;
     }
 

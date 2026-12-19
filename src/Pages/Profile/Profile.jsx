@@ -100,13 +100,13 @@ function OrderProgress({ order }) {
   );
 }
 
-function OrderTimelineMeta({ order }) {
+function OrderTimelineMeta({ order, dispatchWorkingDays }) {
   const trackingCarrier = getOrderTrackingCarrier(order.tracking_carrier);
   const trackingNotes = String(order.tracking_notes || "").trim();
 
   return (
     <div className="profile-order-timeline-meta">
-      <span>{getCountdownLabel(order)}</span>
+      <span>{getCountdownLabel(order, dispatchWorkingDays)}</span>
       {order.tracking_id && (
         <>
           <span>
@@ -114,7 +114,7 @@ function OrderTimelineMeta({ order }) {
           </span>
           <p className="profile-tracking-note">
             Sent via {trackingCarrier.label}. Track it at{" "}
-            <a href={trackingCarrier.trackingUrl} target="_blank" rel="noreferrer">
+            <a href={trackingCarrier.trackingUrl} target="_blank" rel="noopener noreferrer">
               {trackingCarrier.displayUrl}
             </a>
             . Tracking can take up to 24 hours to become active.
@@ -135,7 +135,7 @@ function OrderTimelineMeta({ order }) {
 }
 
 function OrdersTab({ orders, loading, error }) {
-  const { storePaused } = useStoreSettings();
+  const { storePaused, customDispatchWorkingDays } = useStoreSettings();
 
   if (loading) {
     return <p className="profile-state-card">Loading your orders...</p>;
@@ -172,7 +172,7 @@ function OrdersTab({ orders, loading, error }) {
 
           <section className="profile-order-tracker">
             <OrderProgress order={order} />
-            <OrderTimelineMeta order={order} />
+            <OrderTimelineMeta order={order} dispatchWorkingDays={customDispatchWorkingDays} />
           </section>
 
           <div className="profile-order-items">
@@ -508,6 +508,7 @@ function Profile({ user, profile, onProfileUpdated }) {
           status,
           paid_at,
           tracking_id,
+          crafting_speed,
           ${includeTrackingDetails ? "tracking_notes, tracking_carrier," : ""}
           dispatched_at,
           created_at,
@@ -597,7 +598,12 @@ function Profile({ user, profile, onProfileUpdated }) {
           table: "orders",
           filter: `user_id=eq.${user.id}`,
         },
-        () => {
+        (payload) => {
+          const nextStatus = String(payload?.new?.status || "").toLowerCase();
+          const prevStatus = String(payload?.old?.status || "").toLowerCase();
+          if (nextStatus === "pending" && (!prevStatus || prevStatus === "pending")) {
+            return;
+          }
           loadOrders();
         },
       )
@@ -726,27 +732,28 @@ function Profile({ user, profile, onProfileUpdated }) {
     try {
       const payload = createAddressPayload();
       const phoneDigits = payload.phone.replace(/\D/g, "");
-      const pincodeDigits = payload.pincode.replace(/\D/g, "");
+      const isIndia = payload.country.toLowerCase() === "india";
+
+      if (!payload.full_name || !payload.address_line1 || !payload.city || !payload.state || !payload.country) {
+        setAddressSaveError("Please fill out all required address fields.");
+        return;
+      }
 
       if (phoneDigits.length < 10 || phoneDigits.length > 15) {
-        setAddressSaveError("Please enter a valid 10-digit phone number.");
+        setAddressSaveError("Please enter a valid phone number (10-15 digits).");
         return;
       }
 
-      if (pincodeDigits.length !== 6) {
-        setAddressSaveError("Please enter a valid 6-digit pincode.");
+      if (isIndia) {
+        const pincodeDigits = payload.pincode.replace(/\D/g, "");
+        if (pincodeDigits.length !== 6) {
+          setAddressSaveError("Please enter a valid 6-digit Indian pincode.");
+          return;
+        }
+        payload.pincode = pincodeDigits;
+      } else if (!/^[a-z0-9][a-z0-9\s-]{1,10}[a-z0-9]$/i.test(payload.pincode)) {
+        setAddressSaveError("Please enter a valid postal code.");
         return;
-      }
-
-      payload.pincode = pincodeDigits;
-
-      if (payload.is_default) {
-        const { error } = await supabase
-          .from("user_addresses")
-          .update({ is_default: false })
-          .eq("user_id", user.id);
-
-        if (error) throw error;
       }
 
       const request = addressForm.id
@@ -755,13 +762,29 @@ function Profile({ user, profile, onProfileUpdated }) {
           .update(payload)
           .eq("id", addressForm.id)
           .eq("user_id", user.id)
+          .select("id")
+          .single()
         : supabase
           .from("user_addresses")
-          .insert(payload);
+          .insert(payload)
+          .select("id")
+          .single();
 
-      const { error } = await request;
+      const { data: savedRow, error } = await request;
 
       if (error) throw error;
+
+      if (payload.is_default && savedRow?.id) {
+        const { error: clearError } = await supabase
+          .from("user_addresses")
+          .update({ is_default: false })
+          .eq("user_id", user.id)
+          .neq("id", savedRow.id);
+
+        if (clearError) {
+          console.error("Default address cleanup error:", clearError);
+        }
+      }
 
       setAddressSaveSuccess(addressForm.id ? "Address saved." : "Address added.");
       resetAddressForm(false);
@@ -824,16 +847,6 @@ function Profile({ user, profile, onProfileUpdated }) {
     setAddressSaveError("");
     setAddressSaveSuccess("");
 
-    const { error: clearError } = await supabase
-      .from("user_addresses")
-      .update({ is_default: false })
-      .eq("user_id", user.id);
-
-    if (clearError) {
-      setAddressSaveError(clearError.message);
-      return;
-    }
-
     const { error } = await supabase
       .from("user_addresses")
       .update({ is_default: true, updated_at: new Date().toISOString() })
@@ -845,6 +858,18 @@ function Profile({ user, profile, onProfileUpdated }) {
       return;
     }
 
+    const { error: clearError } = await supabase
+      .from("user_addresses")
+      .update({ is_default: false })
+      .eq("user_id", user.id)
+      .neq("id", addressId);
+
+    if (clearError) {
+      setAddressSaveError(clearError.message);
+      await loadAddresses();
+      return;
+    }
+
     setAddressSaveSuccess("Default address updated.");
     await loadAddresses();
   };
@@ -853,39 +878,49 @@ function Profile({ user, profile, onProfileUpdated }) {
     event.preventDefault();
     setSaveError("");
     setSaveSuccess("");
-    setIsSaving(true);
 
+    const trimmedFirst = firstName.trim();
+    const trimmedLast = lastName.trim();
     const trimmedPhone = phone.trim();
     const phoneDigits = trimmedPhone.replace(/\D/g, "");
 
+    if (!trimmedFirst || !trimmedLast) {
+      setSaveError("Please enter your first and last name.");
+      return;
+    }
+
     if (phoneDigits.length < 10 || phoneDigits.length > 15) {
-      setSaveError("Please enter a valid 10-digit phone number.");
-      setIsSaving(false);
+      setSaveError("Please enter a valid phone number (10-15 digits).");
       return;
     }
 
-    const updates = {
-      first_name: firstName.trim(),
-      last_name: lastName.trim(),
-      phone: trimmedPhone,
-    };
+    setIsSaving(true);
+    try {
+      const updates = {
+        first_name: trimmedFirst,
+        last_name: trimmedLast,
+        phone: trimmedPhone,
+      };
 
-    const { data, error } = await supabase
-      .from("profiles")
-      .update(updates)
-      .eq("id", user.id)
-      .select()
-      .single();
+      const { data, error } = await supabase
+        .from("profiles")
+        .update(updates)
+        .eq("id", user.id)
+        .select()
+        .single();
 
-    if (error) {
-      setSaveError(error.message);
+      if (error) {
+        setSaveError(error.message);
+        return;
+      }
+
+      onProfileUpdated?.(data);
+      setSaveSuccess("Profile saved.");
+    } catch (error) {
+      setSaveError(error?.message || "We could not save your profile right now.");
+    } finally {
       setIsSaving(false);
-      return;
     }
-
-    onProfileUpdated?.(data);
-    setSaveSuccess("Profile saved.");
-    setIsSaving(false);
   };
 
   const handlePasswordUpdate = async (event) => {
@@ -904,32 +939,51 @@ function Profile({ user, profile, onProfileUpdated }) {
     }
 
     setIsUpdatingPassword(true);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
 
-    if (error) {
-      setPasswordError(error.message);
+      if (error) {
+        setPasswordError(error.message);
+        return;
+      }
+
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setPasswordSuccess("Password updated successfully.");
+
+      if (isRecoveryMode) {
+        const next = new URLSearchParams(searchParams);
+        next.delete("recovery");
+        setSearchParams(next, { replace: true });
+      }
+    } catch (error) {
+      setPasswordError(error?.message || "We could not update your password right now.");
+    } finally {
       setIsUpdatingPassword(false);
-      return;
-    }
-
-    setNewPassword("");
-    setConfirmNewPassword("");
-    setPasswordSuccess("Password updated successfully.");
-    setIsUpdatingPassword(false);
-
-    if (isRecoveryMode) {
-      const next = new URLSearchParams(searchParams);
-      next.delete("recovery");
-      setSearchParams(next, { replace: true });
     }
   };
 
   const handleLogout = async () => {
-    const { error } = await supabase.auth.signOut();
+    setSaveError("");
+    try {
+      const { error } = await supabase.auth.signOut();
 
-    if (!error) {
+      if (error) {
+        setSaveError(error.message || "Could not log out. Please try again.");
+        return;
+      }
+
       navigate("/");
+    } catch (error) {
+      setSaveError(error?.message || "Could not log out. Please try again.");
     }
+  };
+
+  const handleSelectProfileTab = (tabKey) => {
+    setActiveTab(tabKey);
+    const next = new URLSearchParams(searchParams);
+    next.set("tab", tabKey);
+    setSearchParams(next, { replace: true });
   };
 
   return (
@@ -950,18 +1004,21 @@ function Profile({ user, profile, onProfileUpdated }) {
               <p>{user.email}</p>
             </div>
 
-            <nav className="profile-nav" aria-label="Profile sections">
+            <nav className="profile-nav" role="tablist" aria-label="Profile sections" aria-orientation="vertical">
               {PROFILE_TABS.map((item) => {
                 const Icon = item.icon;
+                const isSelected = activeTab === item.key;
 
                 return (
                   <button
-                    className={activeTab === item.key ? "active" : ""}
+                    className={isSelected ? "active" : ""}
                     type="button"
+                    role="tab"
+                    aria-selected={isSelected}
                     key={item.key}
-                    onClick={() => setActiveTab(item.key)}
+                    onClick={() => handleSelectProfileTab(item.key)}
                   >
-                    <Icon />
+                    <Icon aria-hidden="true" />
                     <span>{item.label}</span>
                   </button>
                 );

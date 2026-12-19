@@ -100,6 +100,7 @@ function AnalyticsPage() {
   const [gaReport, setGaReport] = useState(null);
   const [gaLoading, setGaLoading] = useState(true);
   const [storeOrders, setStoreOrders] = useState([]);
+  const [storeError, setStoreError] = useState("");
   const [storeLoading, setStoreLoading] = useState(true);
 
   const gaStatus = useMemo(() => getGaInstrumentationStatus(), []);
@@ -154,7 +155,10 @@ function AnalyticsPage() {
       setGaReport(report);
       setGaLoading(false);
 
-      if (!ordersRes?.error) {
+      if (ordersRes?.error) {
+        setStoreError("We could not load Supabase checkout funnel orders right now.");
+      } else {
+        setStoreError("");
         setStoreOrders(ordersRes.data || []);
       }
       setStoreLoading(false);
@@ -176,7 +180,10 @@ function AnalyticsPage() {
     const { report, ordersRes } = await fetchAnalyticsData(rangeKey);
     setGaReport(report);
     setGaLoading(false);
-    if (!ordersRes?.error) {
+    if (ordersRes?.error) {
+      setStoreError("We could not load Supabase checkout funnel orders right now.");
+    } else {
+      setStoreError("");
       setStoreOrders(ordersRes.data || []);
     }
     setStoreLoading(false);
@@ -512,6 +519,8 @@ function AnalyticsPage() {
 
                 {storeLoading ? (
                   <p className="admin-empty-panel">Loading storefront funnel...</p>
+                ) : storeError ? (
+                  <p className="admin-empty-panel text-error" role="alert">{storeError}</p>
                 ) : (
                   <div className="admin-funnel-list">
                     {[

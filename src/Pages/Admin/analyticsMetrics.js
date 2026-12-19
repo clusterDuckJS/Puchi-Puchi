@@ -5,7 +5,8 @@ import {
   normalizeOrderStatus,
   ORDER_STAGE_OPTIONS,
 } from "../../utils/orders.js";
-import { isCustomProduct, parseListField } from "../../utils/products.js";
+import { getSelectedAddOnList, isCustomProduct, parseListField } from "../../utils/products.js";
+import { getOrderSourceInfo } from "./orderUtils.js";
 
 export const TIMEFRAME_OPTIONS = [
   { key: "7d", label: "7D", days: 7, description: "Last 7 days" },
@@ -162,6 +163,7 @@ export const computeDashboardIntelligence = ({
   products = [],
   reviews = [],
   rangeKey = "30d",
+  dispatchWorkingDays = 5,
   nowValue = new Date(),
 } = {}) => {
   const bounds = getWindowBounds(rangeKey, nowValue);
@@ -197,22 +199,33 @@ export const computeDashboardIntelligence = ({
   const windowUsers = profiles.filter((p) => inCurrentWindow(p.created_at)).length;
   const prevWindowUsers = profiles.filter((p) => inPreviousWindow(p.created_at)).length;
 
-  // Customer repeat rate (among all paying users or window users)
+  // Customer repeat rate (registered + social guest buyers)
   const customerOrderCounts = new Map();
   for (const order of allPaidOrders) {
-    if (!order.user_id) continue;
-    customerOrderCounts.set(order.user_id, (customerOrderCounts.get(order.user_id) || 0) + 1);
+    const sourceInfo = getOrderSourceInfo(order);
+    const isGuest = sourceInfo.isGuestOrder || !order.user_id;
+    const phoneKey = String(order.customer_phone || order.delivery_address?.phone || "").replace(/\D/g, "").slice(-10);
+    const handleKey = sourceInfo.handle ? sourceInfo.handle.replace(/^@+/, "").toLowerCase() : "";
+    const customerKey = !isGuest
+      ? `user:${order.user_id}`
+      : (phoneKey || handleKey ? `guest:${phoneKey || handleKey}` : "");
+    if (!customerKey) continue;
+    customerOrderCounts.set(customerKey, (customerOrderCounts.get(customerKey) || 0) + 1);
   }
   const uniquePayingCustomers = customerOrderCounts.size;
   const repeatCustomers = Array.from(customerOrderCounts.values()).filter((count) => count >= 2).length;
   const repeatCustomerRate = uniquePayingCustomers > 0 ? repeatCustomers / uniquePayingCustomers : 0;
 
-  // Checkout funnel from Supabase orders table
+  // Checkout funnel from Supabase orders table (website orders only so DM orders don't inflate conversion)
+  const websitePaidOrders = allPaidOrders.filter((order) => {
+    const sourceInfo = getOrderSourceInfo(order);
+    return !sourceInfo.isGuestOrder && sourceInfo.value === "website";
+  });
   const pendingWithItems = pendingOrders.filter((order) => (order.order_items || []).length > 0);
   const startedCheckoutPending = pendingOrders.filter((order) => Boolean(order.checkout_started_at));
-  const totalCheckoutStarts = startedCheckoutPending.length + allPaidOrders.length;
+  const totalCheckoutStarts = startedCheckoutPending.length + websitePaidOrders.length;
   const checkoutCompletionRate = totalCheckoutStarts > 0
-    ? allPaidOrders.length / totalCheckoutStarts
+    ? websitePaidOrders.length / totalCheckoutStarts
     : 0;
 
   // Production pipeline (all non-delivered, non-cancelled active orders + full breakdown)
@@ -242,7 +255,7 @@ export const computeDashboardIntelligence = ({
 
     if (!isCancelled(mappedStatus) && mappedStatus !== "delivered" && mappedStatus !== "dispatched") {
       activeInStudioCount += 1;
-      const daysLeft = getWorkingDaysRemaining(order, nowValue);
+      const daysLeft = getWorkingDaysRemaining(order, nowValue, dispatchWorkingDays);
       if (daysLeft === 0) {
         overdueCount += 1;
       } else if (daysLeft === 1) {
@@ -271,6 +284,7 @@ export const computeDashboardIntelligence = ({
   let customNameCount = 0;
   let productBoxCount = 0;
   let customPhotoCount = 0;
+  const dynamicAddOnCounts = new Map();
 
   for (const order of paidWindowOrders) {
     if (order.shipping_method === "priority") priorityShippingCount += 1;
@@ -326,12 +340,30 @@ export const computeDashboardIntelligence = ({
 
       if (upload) {
         if (upload.image_url) customPhotoCount += 1;
-        if (upload.product_box) productBoxCount += 1;
-        if (upload.base_text) {
-          if (upload.custom_text_type === "name_plate") {
-            namePlateCount += 1;
-          } else {
-            customNameCount += 1;
+        const selectedAddOns = getSelectedAddOnList(upload);
+        if (selectedAddOns.length > 0) {
+          for (const addon of selectedAddOns) {
+            const label = String(addon.label || addon.id || "").trim();
+            if (!label) continue;
+            const lowerLabel = label.toLowerCase();
+            if (addon.id === "product_box" || lowerLabel.includes("product box") || lowerLabel.includes("gift")) {
+              productBoxCount += 1;
+            } else if (addon.id === "name_plate" || lowerLabel.includes("name plate")) {
+              namePlateCount += 1;
+            } else if (addon.id === "custom_name" || lowerLabel.includes("name on base")) {
+              customNameCount += 1;
+            } else {
+              dynamicAddOnCounts.set(label, (dynamicAddOnCounts.get(label) || 0) + 1);
+            }
+          }
+        } else {
+          if (upload.product_box) productBoxCount += 1;
+          if (upload.base_text) {
+            if (upload.custom_text_type === "name_plate") {
+              namePlateCount += 1;
+            } else {
+              customNameCount += 1;
+            }
           }
         }
       }
@@ -352,6 +384,13 @@ export const computeDashboardIntelligence = ({
     { label: "Name Plate (+₹100)", count: namePlateCount, rate: namePlateCount / itemLineCount },
     { label: "Custom Photo Ref", count: customPhotoCount, rate: customPhotoCount / itemLineCount },
     { label: "Custom Name", count: customNameCount, rate: customNameCount / itemLineCount },
+    ...Array.from(dynamicAddOnCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([label, count]) => ({
+        label,
+        count,
+        rate: count / itemLineCount,
+      })),
   ];
 
   // Inventory health (ready-to-ship products only; custom products are made on order)
@@ -420,7 +459,7 @@ export const computeDashboardIntelligence = ({
     checkoutFunnel: {
       activeCarts: pendingWithItems.length,
       startedCheckout: startedCheckoutPending.length,
-      completedOrders: allPaidOrders.length,
+      completedOrders: websitePaidOrders.length,
       completionRate: checkoutCompletionRate,
     },
     sla: {

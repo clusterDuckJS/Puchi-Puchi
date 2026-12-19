@@ -225,7 +225,7 @@ serve(async (request) => {
         }
       }
     }
-  } else if (localOrder && orderStatus) {
+  } else if (localOrder && orderStatus && localOrder.status === "pending") {
     await serviceClient
       .from("orders")
       .update({ cashfree_payment_status: orderStatus })

@@ -22,7 +22,7 @@ import {
 } from "../../utils/cart"
 import { getFunctionErrorMessage, openCashfreeCheckout } from "../../utils/cashfree"
 import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomReferenceLink"
-import { getSelectedAddOnList, PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products"
+import { getSelectedAddOnList, isCustomProduct, PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products"
 import { isTimeoutError, withRequestTimeout } from "../../utils/request"
 import {
   formatWorkingDaysLabel,
@@ -155,7 +155,18 @@ function Cart() {
 
   useEffect(() => {
     loadCart()
-  }, [loadCart])
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextUserId = session?.user?.id || null
+      if (nextUserId !== userId) {
+        loadCart()
+      }
+    })
+
+    return () => {
+      listener.subscription.unsubscribe()
+    }
+  }, [loadCart, userId])
 
   useEffect(() => {
     loadAddresses(userId)
@@ -176,6 +187,11 @@ function Cart() {
     () => items.reduce((sum, item) => sum + (item.quantity || 0) * (item.price || 0), 0),
     [items],
   )
+  const hasCustomItems = useMemo(
+    () => items.some((item) => isCustomProduct(item.products)),
+    [items],
+  )
+  const effectiveCraftingSpeed = hasCustomItems ? craftingSpeed : "standard"
   const hasFreeStandardShipping = subtotal >= FREE_STANDARD_SHIPPING_THRESHOLD
   const shipping = subtotal > 0
     ? shippingMethod === "standard" && hasFreeStandardShipping
@@ -184,7 +200,7 @@ function Cart() {
     : 0
   const insurance = hasInsurance && subtotal > 0 ? INSURANCE_AMOUNT : 0
   const craftingSpeedFee =
-    craftingSpeed === "priority" ? Math.round(subtotal * PRIORITY_CRAFTING_MULTIPLIER) : 0
+    effectiveCraftingSpeed === "priority" ? Math.round(subtotal * PRIORITY_CRAFTING_MULTIPLIER) : 0
   const total = subtotal + shipping + insurance + craftingSpeedFee
   const selectedAddress = addresses.find((address) => address.id === selectedAddressId)
 
@@ -259,11 +275,14 @@ function Cart() {
           addressId: selectedAddressId,
           shippingMethod,
           hasInsurance,
-          craftingSpeed,
+          craftingSpeed: effectiveCraftingSpeed,
         },
       }))
 
       if (error) {
+        if (error?.context?.status === 409) {
+          await loadCart()
+        }
         throw error
       }
 
@@ -304,6 +323,8 @@ function Cart() {
 
         <h1>Your Cart</h1>
 
+        {errorMessage && <p className="cart-error" role="alert">{errorMessage}</p>}
+
         {loading && <p className="cart-status">Loading your cart...</p>}
 
         {!loading && !userId && (
@@ -311,7 +332,7 @@ function Cart() {
             <LuShoppingBag />
             <h2>Log in to view your cart</h2>
             <p>Your saved items live with your Puchi Puchi account.</p>
-            <button className="primary" type="button" onClick={() => navigate("/profile")}>
+            <button className="primary" type="button" onClick={() => navigate("/profile?redirect=/cart")}>
               Log In
             </button>
           </div>
@@ -412,7 +433,7 @@ function Cart() {
               <section className="cart-panel cart-address-panel">
                 <div className="cart-panel-heading">
                   <h2>Delivery Address</h2>
-                  <button type="button" onClick={() => navigate("/profile")}>
+                  <button type="button" onClick={() => navigate("/profile?tab=addresses")}>
                     Manage Addresses
                   </button>
                 </div>
@@ -426,7 +447,7 @@ function Cart() {
                       <h3>No saved addresses</h3>
                       <p>Add an address in your profile before checkout.</p>
                     </div>
-                    <button type="button" onClick={() => navigate("/profile")}>
+                    <button type="button" onClick={() => navigate("/profile?tab=addresses")}>
                       Add Address
                     </button>
                   </div>
@@ -488,9 +509,9 @@ function Cart() {
                               <small>{option.subtitle}</small>
                               {key === "standard" && (
                                 <small className="cart-free-note">
-                                  Free on cart items above {formatCartPrice(FREE_STANDARD_SHIPPING_THRESHOLD)}
+                                  Free on cart items of {formatCartPrice(FREE_STANDARD_SHIPPING_THRESHOLD)} or more
                                   <br />
-                                  (name plates and product boxes count; checkout services do not)
+                                  (product add-ons count; checkout services do not)
                                 </small>
                               )}
                             </span>
@@ -510,38 +531,40 @@ function Cart() {
                     </div>
                   </div>
 
-                  <div className="cart-option-group">
-                    <p className="cart-option-heading">Crafting Speed</p>
-                    <p className="cart-option-subtitle">Production</p>
-                    <div className="cart-choice-grid">
-                      <button
-                        className={`cart-choice ${craftingSpeed === "standard" ? "selected" : ""}`}
-                        type="button"
-                        onClick={() => setCraftingSpeed("standard")}
-                      >
-                        <span>
-                          <strong>Standard Crafting</strong>
-                          <small>Dispatches in {formatWorkingDaysLabel(customDispatchDays)}</small>
-                        </span>
-                        <em>Free</em>
-                      </button>
-                      <button
-                        className={`cart-choice ${craftingSpeed === "priority" ? "selected" : ""}`}
-                        type="button"
-                        onClick={() => setCraftingSpeed("priority")}
-                      >
-                        <span>
-                          <strong>Puchi Priority Queue</strong>
-                          <small>Dispatches in 48 hours. Excludes Sundays.</small>
-                        </span>
-                        <em>
-                          {craftingSpeed === "priority"
-                            ? `+${formatCartPrice(craftingSpeedFee)}`
-                            : "+50%"}
-                        </em>
-                      </button>
+                  {hasCustomItems && (
+                    <div className="cart-option-group">
+                      <p className="cart-option-heading">Crafting Speed</p>
+                      <p className="cart-option-subtitle">Production</p>
+                      <div className="cart-choice-grid">
+                        <button
+                          className={`cart-choice ${craftingSpeed === "standard" ? "selected" : ""}`}
+                          type="button"
+                          onClick={() => setCraftingSpeed("standard")}
+                        >
+                          <span>
+                            <strong>Standard Crafting</strong>
+                            <small>Dispatches in {formatWorkingDaysLabel(customDispatchDays)}</small>
+                          </span>
+                          <em>Free</em>
+                        </button>
+                        <button
+                          className={`cart-choice ${craftingSpeed === "priority" ? "selected" : ""}`}
+                          type="button"
+                          onClick={() => setCraftingSpeed("priority")}
+                        >
+                          <span>
+                            <strong>Puchi Priority Queue</strong>
+                            <small>Dispatches in 2 working days (excludes weekends).</small>
+                          </span>
+                          <em>
+                            {craftingSpeed === "priority"
+                              ? `+${formatCartPrice(craftingSpeedFee)}`
+                              : "+50%"}
+                          </em>
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <label className={`cart-addon ${hasInsurance ? "selected" : ""}`}>
                     <input
@@ -571,12 +594,15 @@ function Cart() {
               )}
 
               <div className="cart-summary-items">
-                {items.map((item) => (
-                  <div className="cart-summary-item" key={item.id}>
-                    <span>{item.products?.name || "Puchi Puchi figurine"} x {item.quantity || 1}</span>
-                    <strong>{formatCartPrice((item.quantity || 0) * (item.price || 0))}</strong>
-                  </div>
-                ))}
+                {items.map((item) => {
+                  const variantLabel = item.product_variants?.name ? ` (${item.product_variants.name})` : ""
+                  return (
+                    <div className="cart-summary-item" key={item.id}>
+                      <span>{item.products?.name || "Puchi Puchi figurine"}{variantLabel} x {item.quantity || 1}</span>
+                      <strong>{formatCartPrice((item.quantity || 0) * (item.price || 0))}</strong>
+                    </div>
+                  )
+                })}
               </div>
 
               <div className="cart-summary-row">
@@ -591,10 +617,12 @@ function Cart() {
                 <span>Armor Guarantee</span>
                 <strong>{insurance > 0 ? formatCartPrice(insurance) : "Not added"}</strong>
               </div>
-              <div className="cart-summary-row">
-                <span>Crafting Speed</span>
-                <strong>{craftingSpeedFee > 0 ? formatCartPrice(craftingSpeedFee) : "Free"}</strong>
-              </div>
+              {hasCustomItems && (
+                <div className="cart-summary-row">
+                  <span>Crafting Speed</span>
+                  <strong>{craftingSpeedFee > 0 ? formatCartPrice(craftingSpeedFee) : "Free"}</strong>
+                </div>
+              )}
               <div className="cart-summary-total">
                 <span>Total</span>
                 <strong>{formatCartPrice(total)}</strong>
@@ -617,8 +645,6 @@ function Cart() {
             </aside>
           </div>
         )}
-
-        {errorMessage && <p className="cart-error">{errorMessage}</p>}
       </section>
     </main>
   )

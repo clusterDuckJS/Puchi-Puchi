@@ -1,10 +1,10 @@
-import { FaInstagram, FaTwitter } from "react-icons/fa";
+import { FaInstagram } from "react-icons/fa";
+import { FaReddit, FaWhatsapp } from "react-icons/fa6";
 import { Link } from "react-router-dom";
 import LOGO from "../../assets/puchi_logo_tran.svg";
 import "./footer.css";
-import { FaReddit, FaWhatsapp } from "react-icons/fa6";
 
-function Footer() {
+function Footer({ storePaused = false }) {
   return (
     <footer className="site-footer">
       <div className="footer-content">
@@ -13,29 +13,49 @@ function Footer() {
           <p>Tiny figurines, big feelings. Handcrafted mini figurines made with love and care, just for you.</p>
 
           <div className="footer-socials" aria-label="Social links">
-            <a href="https://www.instagram.com/puchi.puchi.0_0/" aria-label="Instagram">
-              <FaInstagram />
+            <a
+              href="https://www.instagram.com/puchi.puchi.0_0/"
+              aria-label="Instagram"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <FaInstagram aria-hidden="true" />
             </a>
-            <a href="https://www.reddit.com/user/Landlord04001/" aria-label="Reddit">
-              <FaReddit />
+            <a
+              href="https://www.reddit.com/user/Landlord04001/"
+              aria-label="Reddit"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <FaReddit aria-hidden="true" />
             </a>
-             <a href="https://wa.me/917907969115" aria-label="Whatsapp">
-              <FaWhatsapp />
+            <a
+              href="https://wa.me/917907969115"
+              aria-label="Whatsapp"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <FaWhatsapp aria-hidden="true" />
             </a>
           </div>
         </div>
 
-        <nav className="footer-nav" aria-label="Shop">
-          <h6>Shop</h6>
-          <Link to="/shop">All Figurines</Link>
-          {/* <Link to="/#custom-chibi">Custom Minis</Link> */}
-          <Link to="/shop">New Arrivals</Link>
-        </nav>
+        {!storePaused && (
+          <nav className="footer-nav" aria-label="Shop">
+            <h6>Shop</h6>
+            <Link to="/shop">All Figurines</Link>
+            <Link to="/shop?filter=new-arrivals">New Arrivals</Link>
+          </nav>
+        )}
 
         <nav className="footer-nav" aria-label="Help">
           <h6>Help</h6>
-          <Link to="/about">About Us</Link>
-          <Link to="/faq">Shipping Info</Link>
+          {!storePaused && (
+            <>
+              <Link to="/about">About Us</Link>
+              <Link to="/faq#shipping">Shipping Info</Link>
+            </>
+          )}
           <a href="mailto:puchipuchi073@gmail.com">Contact</a>
         </nav>
       </div>

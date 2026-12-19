@@ -270,6 +270,12 @@
         overflow-x: auto;
         flex-wrap: nowrap;
         padding-bottom: 0.35rem;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+    }
+
+    .shop-filter-row::-webkit-scrollbar {
+        display: none;
     }
 
     .shop-search-summary {

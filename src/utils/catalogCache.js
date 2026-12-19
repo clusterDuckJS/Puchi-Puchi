@@ -147,10 +147,14 @@ export const fetchActiveProducts = async ({ forceRefresh = false } = {}) => {
   });
 };
 
-export const fetchProductDetailsByKey = async (productKey, { isUuid = false } = {}) => {
+export const fetchProductDetailsByKey = async (productKey, { isUuid = false, includeInactive = false } = {}) => {
   let query = supabase
     .from("products")
     .select(PRODUCT_SELECT);
+
+  if (!includeInactive) {
+    query = query.eq("is_active", true);
+  }
 
   query = isUuid
     ? query.eq("id", productKey)

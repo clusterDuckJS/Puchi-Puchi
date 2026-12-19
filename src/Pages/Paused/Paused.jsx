@@ -51,7 +51,7 @@ function Paused() {
         <footer className="paused-card-footer">
           <small>
             Questions about an existing order?{" "}
-            <a href="https://wa.me/917907969115" target="_blank" rel="noreferrer">
+            <a href="https://wa.me/917907969115" target="_blank" rel="noopener noreferrer">
               Message us on WhatsApp
             </a>
           </small>

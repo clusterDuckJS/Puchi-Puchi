@@ -14,11 +14,19 @@ export const parseListField = (value) => {
 };
 
 export const getVariantDisplayPrice = (variant) => {
-  const discountPrice = Number(variant?.discount_price);
-  if (Number.isFinite(discountPrice) && discountPrice > 0) return discountPrice;
-
   const regularPrice = Number(variant?.price);
-  return Number.isFinite(regularPrice) && regularPrice >= 0 ? regularPrice : null;
+  const hasValidRegular = Number.isFinite(regularPrice) && regularPrice >= 0;
+  const discountPrice = Number(variant?.discount_price);
+
+  if (
+    Number.isFinite(discountPrice) &&
+    discountPrice > 0 &&
+    (!hasValidRegular || regularPrice === 0 || discountPrice < regularPrice)
+  ) {
+    return discountPrice;
+  }
+
+  return hasValidRegular ? regularPrice : null;
 };
 
 export const getLowestVariantPrice = (variants = []) => {

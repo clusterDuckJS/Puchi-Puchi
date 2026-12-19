@@ -246,8 +246,8 @@ serve(async (request) => {
   const rangeKey = typeof body.range === "string" && RANGE_DAYS[body.range] ? body.range : "30d"
   const days = RANGE_DAYS[rangeKey]
 
-  const currentRange = { startDate: `${days}daysAgo`, endDate: "today" }
-  const previousRange = { startDate: `${days * 2}daysAgo`, endDate: `${days + 1}daysAgo` }
+  const currentRange = { startDate: `${days - 1}daysAgo`, endDate: "today" }
+  const previousRange = { startDate: `${days * 2 - 1}daysAgo`, endDate: `${days}daysAgo` }
 
   try {
     const accessToken = await getGoogleAccessToken(credentials.clientEmail, credentials.privateKey)
@@ -305,6 +305,7 @@ serve(async (request) => {
                 "add_to_wishlist",
                 "add_to_cart",
                 "view_cart",
+                "remove_from_cart",
                 "begin_checkout",
                 "purchase",
               ],
@@ -397,8 +398,11 @@ serve(async (request) => {
     }
 
     const summaryRows = summaryReport.rows || []
-    const current = parseSummaryRow(summaryRows[0])
-    const previous = parseSummaryRow(summaryRows[1])
+    const currentRow = summaryRows.find((row) => row.dimensionValues?.[0]?.value === "date_range_0")
+    const previousRow = summaryRows.find((row) => row.dimensionValues?.[0]?.value === "date_range_1")
+    const hasDateRangeDimension = summaryRows.some((row) => Boolean(row.dimensionValues?.[0]?.value))
+    const current = parseSummaryRow(hasDateRangeDimension ? currentRow : summaryRows[0])
+    const previous = parseSummaryRow(hasDateRangeDimension ? previousRow : summaryRows[1])
 
     const dailySeries = (dailyReport.rows || []).map((row) => ({
       date: formatGaDate(row.dimensionValues?.[0]?.value || ""),

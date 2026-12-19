@@ -15,12 +15,16 @@ function Home() {
   const navigate = useNavigate()
   const [newArrivals, setNewArrivals] = useState([])
   const [bestSellers, setBestSellers] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState("")
   const { customDispatchWorkingDays: dispatchDays } = useStoreSettings()
 
   useEffect(() => {
     let isCurrent = true
 
     const fetchProducts = async () => {
+      setLoading(true)
+      setLoadError("")
       const products = await fetchActiveProducts()
 
       if (!isCurrent) return
@@ -32,6 +36,11 @@ function Home() {
     fetchProducts().catch((error) => {
       if (isCurrent) {
         console.error("Error fetching:", error)
+        setLoadError("We could not load our figurines right now. Please try again in a moment.")
+      }
+    }).finally(() => {
+      if (isCurrent) {
+        setLoading(false)
       }
     })
 
@@ -41,7 +50,7 @@ function Home() {
   }, [])
 
   return (
-    <div className='container home'>
+    <main className='container home'>
       <Hero />
 
       <div className="damage-guarantee-banner" aria-label="Transit damage replacement guarantee">
@@ -102,15 +111,26 @@ function Home() {
         tag="🌸 Just Dropped"
         title="New Arrivals"
         description="Fresh off the crafting table, meet our newest cuties!">
-        <div className="card-container product-grid">
-          {newArrivals.map(product => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              onClick={(p) => navigate(`/product/${p.slug || p.id}`)}
-            />
-          ))}
-        </div>
+        {loading && (
+          <p className="home-grid-status" role="status">Loading new arrivals...</p>
+        )}
+        {!loading && loadError && (
+          <p className="home-grid-status text-error" role="alert">{loadError}</p>
+        )}
+        {!loading && !loadError && newArrivals.length === 0 && (
+          <p className="home-grid-status">New arrivals are coming soon. Visit our shop to explore everything!</p>
+        )}
+        {!loading && !loadError && newArrivals.length > 0 && (
+          <div className="card-container product-grid">
+            {newArrivals.map(product => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                onClick={(p) => navigate(`/product/${p.slug || p.id}`)}
+              />
+            ))}
+          </div>
+        )}
       </Section>
 
       <Section
@@ -118,21 +138,32 @@ function Home() {
         tag="⭐ Best Sellers"
         title="Our Cutest Figurines"
         description="Discover our most loved chibi characters, ready to find a new home!">
-        <div className="card-container product-grid">
-          {bestSellers.map(product => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              onClick={(p) => navigate(`/product/${p.slug || p.id}`)}
-            />
-          ))}
-        </div>
+        {loading && (
+          <p className="home-grid-status" role="status">Loading best sellers...</p>
+        )}
+        {!loading && loadError && (
+          <p className="home-grid-status text-error" role="alert">{loadError}</p>
+        )}
+        {!loading && !loadError && bestSellers.length === 0 && (
+          <p className="home-grid-status">Browse the full collection to discover customer favorites.</p>
+        )}
+        {!loading && !loadError && bestSellers.length > 0 && (
+          <div className="card-container product-grid">
+            {bestSellers.map(product => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                onClick={(p) => navigate(`/product/${p.slug || p.id}`)}
+              />
+            ))}
+          </div>
+        )}
 
         <button className="view-all-btn" type="button" onClick={() => navigate("/shop")}>
           View All Products <LuArrowRight />
         </button>
       </Section>
-    </div>
+    </main>
   )
 }
 

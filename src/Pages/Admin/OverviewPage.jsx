@@ -33,7 +33,7 @@ import {
   TrendPill,
 } from "./AdminShared";
 import { currency, getProfileName } from "./adminUtils";
-import { getOrderSourceInfo } from "./orderUtils";
+import { getOrderSourceInfo, isMissingOrderSourceColumnsError } from "./orderUtils";
 import {
   computeDashboardIntelligence,
   formatCompactCurrency,
@@ -65,12 +65,13 @@ function OverviewPage() {
     setError("");
 
     try {
-      const createOrdersRequest = (includeOrderNumber) => withRequestTimeout(supabase
+      const createOrdersRequest = (includeOrderNumber, includeOrderSource = true) => withRequestTimeout(supabase
         .from("orders")
         .select(`
           id,
           user_id,
           ${includeOrderNumber ? "order_number," : ""}
+          ${includeOrderSource ? "order_source, social_handle, order_notes," : ""}
           total_amount,
           status,
           paid_at,
@@ -101,8 +102,10 @@ function OverviewPage() {
               id,
               image_url,
               base_text,
+              base_fee,
               custom_text_type,
-              product_box
+              product_box,
+              selected_add_ons
             )
           )
         `)
@@ -115,7 +118,7 @@ function OverviewPage() {
         reviewsResult,
         settingsResult,
       ] = await Promise.all([
-        createOrdersRequest(true),
+        createOrdersRequest(true, true),
         withRequestTimeout(supabase
           .from("products")
           .select(`
@@ -141,9 +144,16 @@ function OverviewPage() {
         fetchStoreSettings({ forceRefresh: true }).catch(() => getDefaultStoreSettings()),
       ]);
 
-      const safeOrdersResult = ordersResult.error && isMissingOrderNumberError(ordersResult.error)
-        ? await createOrdersRequest(false)
-        : ordersResult;
+      let safeOrdersResult = ordersResult;
+      if (safeOrdersResult.error && isMissingOrderNumberError(safeOrdersResult.error)) {
+        safeOrdersResult = await createOrdersRequest(false, true);
+      }
+      if (safeOrdersResult.error && isMissingOrderSourceColumnsError(safeOrdersResult.error)) {
+        safeOrdersResult = await createOrdersRequest(
+          !isMissingOrderNumberError(ordersResult.error),
+          false,
+        );
+      }
 
       if (safeOrdersResult.error) throw safeOrdersResult.error;
       if (productsResult.error) throw productsResult.error;
@@ -189,8 +199,9 @@ function OverviewPage() {
     computeDashboardIntelligence({
       ...rawData,
       rangeKey,
+      dispatchWorkingDays: storeSettings.customDispatchWorkingDays,
     })
-  ), [rawData, rangeKey]);
+  ), [rawData, rangeKey, storeSettings.customDispatchWorkingDays]);
 
   const profilesById = useMemo(() => (
     rawData.profiles.reduce((map, profile) => ({
@@ -387,9 +398,15 @@ function OverviewPage() {
                   <div className="admin-ga-setup-status">
                     <LuActivity aria-hidden="true" />
                     <div>
-                      <strong>Client Events Streaming to {gaStatus.measurementId || "GA4"}</strong>
+                      <strong>
+                        {gaReport?.error && !gaReport?.unreachable
+                          ? "GA4 Data API Error"
+                          : `Client Events Streaming to ${gaStatus.measurementId || "GA4"}`}
+                      </strong>
                       <p>
-                        10 ecommerce &amp; journey events are live on the storefront. Connect the GA4 Data API service account to stream traffic &amp; funnel numbers directly here.
+                        {gaReport?.error && !gaReport?.unreachable
+                          ? gaReport.error
+                          : "10 ecommerce & journey events are live on the storefront. Connect the GA4 Data API service account to stream traffic & funnel numbers directly here."}
                       </p>
                     </div>
                   </div>
@@ -470,7 +487,7 @@ function OverviewPage() {
                     <strong>
                       {intelligence.sla.overdueCount > 0
                         ? `${intelligence.sla.overdueCount} overdue production order${intelligence.sla.overdueCount === 1 ? "" : "s"}`
-                        : "All active orders within 5-day SLA"}
+                        : `All active orders within ${formatWorkingDaysLabel(storeSettings.customDispatchWorkingDays)} SLA`}
                     </strong>
                     <span>
                       {intelligence.sla.dueSoonCount > 0

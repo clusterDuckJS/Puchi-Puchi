@@ -14,9 +14,11 @@ function ProductCard({ product, onClick }) {
   const formattedPrice = `\u20b9${(minPrice / 100).toLocaleString("en-IN")}`
   const categories = parseListField(product.categories || product.category)
   const isCustom = isCustomProduct(product)
+  const primaryVariant = activeVariants[0] || variants[0]
   const image =
-    parseListField(variants[0]?.image_urls)[0] ||
-    variants[0]?.image_url ||
+    parseListField(primaryVariant?.image_urls)[0] ||
+    primaryVariant?.image_url ||
+    activeVariants.map((item) => parseListField(item.image_urls)[0] || item.image_url).find(Boolean) ||
     product.image_url ||
     PRODUCT_PLACEHOLDER_IMAGE
   const productPath = product.id ? `/product/${product.slug || product.id}` : null

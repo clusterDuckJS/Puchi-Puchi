@@ -16,10 +16,53 @@
   background: hsl(30 80% 99%);
   padding: 1.75rem 2rem 2rem;
   border-radius: 20px;
-  width: 480px;
+  width: min(480px, 100%);
   max-height: min(calc(100vh - 2rem), 760px);
   overflow-y: auto;
   box-shadow: 0 24px 70px -24px rgb(83 45 51 / 45%);
+}
+
+.close-btn-container {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.auth-modal-close-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #7a5a64;
+  font-size: 1.25rem;
+}
+
+.auth-modal-close-btn:hover {
+  background: rgb(221 95 137 / 10%);
+  color: var(--color-primary);
+}
+
+.profile-auth-page {
+  display: grid;
+  min-height: calc(100vh - 10rem);
+  place-items: center;
+  padding: 3.5rem 1.25rem 5rem;
+  background:
+    radial-gradient(circle at 50% 0%, rgb(255 231 238 / 76%), transparent 28rem),
+    #fff5f7;
+}
+
+.profile-auth-card {
+  width: min(480px, 100%);
+  padding: 2rem 2rem 2.25rem;
+  border: 1px solid rgb(221 95 137 / 10%);
+  border-radius: 1.35rem;
+  background: hsl(30 80% 99%);
+  box-shadow: 0 24px 60px rgb(221 95 137 / 11%);
 }
 
 .auth-form-container{

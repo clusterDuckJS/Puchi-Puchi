@@ -28,6 +28,7 @@ import {
   ORDER_TRACKING_CARRIERS,
 } from "../../utils/orders";
 import { isTimeoutError, withRequestTimeout } from "../../utils/request";
+import { useStoreSettings } from "../../utils/storeSettings";
 import { supabase } from "../../utils/supabase";
 import AddOrderModal from "./AddOrderModal";
 import { PageHeader, SearchField } from "./AdminShared";
@@ -188,6 +189,7 @@ function OrdersPage() {
   const [sortBy, setSortBy] = useState("timeline_desc");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [copiedOrderId, setCopiedOrderId] = useState("");
+  const { customDispatchWorkingDays: dispatchDays } = useStoreSettings();
 
   const updateParamFilter = (key, value) => {
     setSearchParams((prev) => {
@@ -201,9 +203,11 @@ function OrdersPage() {
     }, { replace: true });
   };
 
-  const fetchOrders = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const fetchOrders = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
 
     try {
       const createOrdersRequest = ({
@@ -328,15 +332,19 @@ function OrdersPage() {
       );
     } catch (fetchError) {
       console.error("Admin orders error:", fetchError);
-      setError(
-        isTimeoutError(fetchError)
-          ? "Orders are taking too long to load. Please refresh in a moment."
-          : "We could not load orders right now.",
-      );
-      setOrderRows([]);
-      setProfilesById({});
+      if (!silent) {
+        setError(
+          isTimeoutError(fetchError)
+            ? "Orders are taking too long to load. Please refresh in a moment."
+            : "We could not load orders right now.",
+        );
+        setOrderRows([]);
+        setProfilesById({});
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -354,8 +362,13 @@ function OrdersPage() {
           schema: "public",
           table: "orders",
         },
-        () => {
-          fetchOrders();
+        (payload) => {
+          const nextStatus = String(payload?.new?.status || "").toLowerCase();
+          const prevStatus = String(payload?.old?.status || "").toLowerCase();
+          if (nextStatus === "pending" && (!prevStatus || prevStatus === "pending")) {
+            return;
+          }
+          fetchOrders({ silent: true });
         },
       )
       .on(
@@ -366,7 +379,7 @@ function OrdersPage() {
           table: "order_items",
         },
         () => {
-          fetchOrders();
+          fetchOrders({ silent: true });
         },
       )
       .on(
@@ -377,7 +390,7 @@ function OrdersPage() {
           table: "custom_uploads",
         },
         () => {
-          fetchOrders();
+          fetchOrders({ silent: true });
         },
       )
       .subscribe();
@@ -411,13 +424,25 @@ function OrdersPage() {
           target_order_id: orderId,
         });
 
-        if (stockError) throw stockError;
+        if (stockError) {
+          await supabase
+            .from("orders")
+            .update({ status: currentOrder?.status || "paid" })
+            .eq("id", orderId);
+          throw stockError;
+        }
       } else if (currentOrder?.status === "cancelled") {
         const { error: stockError } = await supabase.rpc("deduct_order_stock", {
           target_order_id: orderId,
         });
 
-        if (stockError) throw stockError;
+        if (stockError) {
+          await supabase
+            .from("orders")
+            .update({ status: currentOrder?.status || "cancelled" })
+            .eq("id", orderId);
+          throw stockError;
+        }
       }
 
       setOrderRows((current) => current.map((order) => (
@@ -502,7 +527,7 @@ function OrdersPage() {
         dispatchedCount += 1;
       } else if (!isCancelledOrder(status)) {
         activeCount += 1;
-        if (getWorkingDaysRemaining(order) === 0) {
+        if (getWorkingDaysRemaining(order, new Date(), dispatchDays) === 0) {
           overdueCount += 1;
         }
       }
@@ -514,7 +539,7 @@ function OrdersPage() {
       dispatchedCount,
       socialCount,
     };
-  }, [orderRows]);
+  }, [dispatchDays, orderRows]);
 
   const filteredOrders = useMemo(() => {
     const searchTerm = query.trim().toLowerCase();
@@ -534,11 +559,15 @@ function OrdersPage() {
       const customer = getCustomer(order);
       const itemsText = (order.order_items || []).map((item) => {
         const customUpload = item.custom_uploads?.[0] || {};
+        const addOnsText = getSelectedAddOnList(customUpload)
+          .map((addon) => `${addon.label} ${addon.text || ""}`)
+          .join(" ");
 
         return [
           item.products?.name,
           item.product_variants?.name,
           customUpload.base_text,
+          addOnsText,
         ].filter(Boolean).join(" ");
       }).join(" ");
 
@@ -579,8 +608,8 @@ function OrdersPage() {
       }
 
       const direction = sortBy === "timeline_asc" ? 1 : -1;
-      const firstTime = getOrderDueDate(firstOrder)?.getTime() || 0;
-      const secondTime = getOrderDueDate(secondOrder)?.getTime() || 0;
+      const firstTime = getOrderDueDate(firstOrder, dispatchDays)?.getTime() || 0;
+      const secondTime = getOrderDueDate(secondOrder, dispatchDays)?.getTime() || 0;
 
       if (firstTime === secondTime) {
         return String(firstOrder.id).localeCompare(String(secondOrder.id)) * direction;
@@ -588,7 +617,7 @@ function OrdersPage() {
 
       return (firstTime - secondTime) * direction;
     });
-  }, [filteredOrders, sortBy]);
+  }, [dispatchDays, filteredOrders, sortBy]);
 
   const filteredRevenuePaise = useMemo(() => (
     sortedOrders
@@ -771,7 +800,7 @@ function OrdersPage() {
                 !isCancelledOrder(order.status) &&
                 getAdminOrderStatusValue(order.status) !== "dispatched" &&
                 getAdminOrderStatusValue(order.status) !== "delivered" &&
-                getWorkingDaysRemaining(order) === 0;
+                getWorkingDaysRemaining(order, new Date(), dispatchDays) === 0;
               const itemCount = (order.order_items || []).reduce(
                 (count, item) => count + (item.quantity || 0),
                 0,
@@ -803,7 +832,7 @@ function OrdersPage() {
 
                     <div className="admin-order-card-meta">
                       <span className={`admin-sla-pill ${isOverdue ? "is-overdue" : ""}`}>
-                        {getCountdownLabel(order)}
+                        {getCountdownLabel(order, dispatchDays)}
                       </span>
                       <span className="admin-order-date-pill">
                         {formatShortDate(order.paid_at || order.created_at)}

@@ -35,6 +35,7 @@ export const computeReviewAnalytics = (reviews = []) => {
   const pending = reviews.filter((r) => !r.is_approved);
   const withPhotos = reviews.filter((r) => Boolean(r.review_image_url));
   const replied = reviews.filter((r) => Boolean(String(r.admin_reply_text || "").trim()));
+  const repliedApproved = approved.filter((r) => Boolean(String(r.admin_reply_text || "").trim()));
   const unrepliedApproved = approved.filter((r) => !String(r.admin_reply_text || "").trim());
 
   const avgRating = approved.length > 0
@@ -68,8 +69,10 @@ export const computeReviewAnalytics = (reviews = []) => {
     pendingCount: pending.length,
     withPhotosCount: withPhotos.length,
     repliedCount: replied.length,
+    repliedApprovedCount: repliedApproved.length,
     unrepliedApprovedCount: unrepliedApproved.length,
     replyRate: total > 0 ? replied.length / total : 0,
+    approvedReplyRate: approved.length > 0 ? repliedApproved.length / approved.length : 0,
     avgRating,
     distribution,
     topProducts,
@@ -111,7 +114,7 @@ export const buildUnifiedCustomers = ({ profiles = [], orders = [] } = {}) => {
     const sourceInfo = getOrderSourceInfo(order);
     const isGuest = sourceInfo.isGuestOrder || !order.user_id || !customersByKey.has(`user:${order.user_id}`);
     const phoneKey = String(order.customer_phone || order.delivery_address?.phone || "").replace(/\D/g, "").slice(-10);
-    const handleKey = sourceInfo.handle ? sourceInfo.handle.toLowerCase() : "";
+    const handleKey = sourceInfo.handle ? sourceInfo.handle.replace(/^@+/, "").toLowerCase() : "";
     const nameKey = String(order.customer_name || "").trim().toLowerCase();
 
     const customerKey = !isGuest

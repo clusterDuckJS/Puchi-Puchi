@@ -100,13 +100,15 @@
     align-items: center;
     justify-content: center;
     max-width: min(92vw, 56rem);
-    max-height: 88vh;
+    max-height: calc(100dvh - 3rem);
 }
 
 .gallery-lightbox-content img {
     display: block;
-    max-width: 100%;
-    max-height: 84vh;
+    width: auto;
+    height: auto;
+    max-width: min(88vw, 52rem);
+    max-height: calc(100dvh - 5rem);
     border-radius: 1.25rem;
     background: #fff8fb;
     object-fit: contain;
@@ -129,8 +131,8 @@
 }
 
 .gallery-lightbox-close {
-    top: -1rem;
-    right: -1rem;
+    top: 0.75rem;
+    right: 0.75rem;
 }
 
 .gallery-lightbox-nav {

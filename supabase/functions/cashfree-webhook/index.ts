@@ -117,6 +117,10 @@ serve(async (request) => {
   }
 
   if (paymentStatus !== "SUCCESS") {
+    if (order.status !== "pending") {
+      return jsonResponse({ received: true, payment_status: paymentStatus, ignored: true })
+    }
+
     const { error } = await serviceClient
       .from("orders")
       .update(paymentUpdate)

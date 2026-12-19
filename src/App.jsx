@@ -1,6 +1,6 @@
 import { Component, Suspense, useEffect, useRef, useState } from 'react';
 import Header from './Components/Header/Header'
-import { Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import Footer from './Components/Footer/Footer';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { useStoreSettings } from './utils/storeSettings';
@@ -10,11 +10,18 @@ import { supabase } from './utils/supabase';
 class RouteErrorBoundary extends Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, prevResetKey: props.resetKey };
   }
 
   static getDerivedStateFromError() {
     return { hasError: true };
+  }
+
+  static getDerivedStateFromProps(props, state) {
+    if (props.resetKey !== state.prevResetKey) {
+      return { hasError: false, prevResetKey: props.resetKey };
+    }
+    return null;
   }
 
   componentDidCatch(error) {
@@ -37,6 +44,51 @@ class RouteErrorBoundary extends Component {
 
     return this.props.children;
   }
+}
+
+function NotFoundPage() {
+  return (
+    <main className="route-loading">
+      <div style={{ display: 'grid', gap: '0.9rem', justifyItems: 'center', textAlign: 'center', maxWidth: '30rem' }}>
+        <h1 className="bold-800">Page not found</h1>
+        <p style={{ color: '#8d6b75', fontWeight: 600 }}>
+          We couldn&apos;t find that page. It may have moved or the link might be outdated.
+        </p>
+        <div className="btn-container" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
+          <NavLink to="/shop" className="tag-btn active" style={{ textDecoration: 'none', padding: '0.7rem 1.4rem' }}>
+            Browse Shop
+          </NavLink>
+          <NavLink to="/" className="tag-btn" style={{ textDecoration: 'none', padding: '0.7rem 1.4rem' }}>
+            Back to Home
+          </NavLink>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function ProfileRoute({ user, profile, onProfileUpdated }) {
+  const location = useLocation();
+  const rawRedirect = new URLSearchParams(location.search).get("redirect") || "";
+  const safeRedirect = rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") ? rawRedirect : null;
+
+  if (user) {
+    return (
+      <Profile
+        user={user}
+        profile={profile}
+        onProfileUpdated={onProfileUpdated}
+      />
+    );
+  }
+
+  return (
+    <main className="profile-auth-page">
+      <div className="profile-auth-card">
+        <AuthForm redirectTo={safeRedirect} />
+      </div>
+    </main>
+  );
 }
 
 const Home = lazyWithRetry(() => import('./Pages/Home/Home'));
@@ -100,6 +152,7 @@ function App() {
   const [profileLoading, setProfileLoading] = useState(false);
   const sessionUserIdRef = useRef(null);
   const profileUserIdRef = useRef(null);
+  const lastSyncedUserIdRef = useRef(null);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -224,10 +277,19 @@ function App() {
     const user = session?.user;
 
     if (!user) {
+      lastSyncedUserIdRef.current = null;
       return () => {
         isCurrent = false;
       };
     }
+
+    if (lastSyncedUserIdRef.current === user.id && profileUserIdRef.current === user.id) {
+      return () => {
+        isCurrent = false;
+      };
+    }
+
+    lastSyncedUserIdRef.current = user.id;
 
     const syncProfile = async () => {
       await createProfile(user);
@@ -267,7 +329,7 @@ function App() {
         />
       )}
 
-      <RouteErrorBoundary>
+      <RouteErrorBoundary resetKey={location.pathname}>
         <Suspense fallback={<PageLoading />}>
         <Routes>
           {storePaused ? (
@@ -277,15 +339,11 @@ function App() {
               <Route
                 path="/profile"
                 element={
-                  session?.user ? (
-                    <Profile
-                      user={session.user}
-                      profile={profile}
-                      onProfileUpdated={setProfile}
-                    />
-                  ) : (
-                    <AuthForm />
-                  )
+                  <ProfileRoute
+                    user={session?.user}
+                    profile={profile}
+                    onProfileUpdated={setProfile}
+                  />
                 }
               />
             </>
@@ -303,17 +361,14 @@ function App() {
               <Route
                 path="/profile"
                 element={
-                  session?.user ? (
-                    <Profile
-                      user={session.user}
-                      profile={profile}
-                      onProfileUpdated={setProfile}
-                    />
-                  ) : (
-                    <AuthForm />
-                  )
+                  <ProfileRoute
+                    user={session?.user}
+                    profile={profile}
+                    onProfileUpdated={setProfile}
+                  />
                 }
               />
+              <Route path="*" element={<NotFoundPage />} />
             </>
           )}
           <Route
@@ -349,7 +404,7 @@ function App() {
         </Suspense>
       </RouteErrorBoundary>
 
-      {showSiteChrome && <Footer />}
+      {showSiteChrome && <Footer storePaused={storePaused} />}
     </>
   );
 }
