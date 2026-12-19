@@ -258,6 +258,7 @@ function OrdersPage() {
               id,
               image_url,
               whatsapp_number,
+              customer_notes,
               base_text,
               base_fee,
               custom_text_type,
@@ -567,6 +568,7 @@ function OrdersPage() {
           item.products?.name,
           item.product_variants?.name,
           customUpload.base_text,
+          customUpload.customer_notes,
           addOnsText,
         ].filter(Boolean).join(" ");
       }).join(" ");
@@ -958,6 +960,10 @@ function OrdersPage() {
 
                               {customUpload?.whatsapp_number && (
                                 <em>WhatsApp preview: {customUpload.whatsapp_number}</em>
+                              )}
+
+                              {customUpload?.customer_notes && (
+                                <em>Customer note: {customUpload.customer_notes}</em>
                               )}
                             </div>
                           );

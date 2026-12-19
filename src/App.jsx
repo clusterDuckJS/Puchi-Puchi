@@ -5,6 +5,7 @@ import Footer from './Components/Footer/Footer';
 import { isChunkLoadError, lazyWithRetry } from './utils/lazyWithRetry';
 import { useStoreSettings } from './utils/storeSettings';
 import { trackPageView } from './utils/analytics';
+import { getGuestCartCount, syncGuestCartToUserCart } from './utils/guestCart';
 import { supabase } from './utils/supabase';
 
 class RouteErrorBoundary extends Component {
@@ -306,6 +307,12 @@ function App() {
 
     const syncProfile = async () => {
       await createProfile(user);
+
+      if (getGuestCartCount() > 0) {
+        await syncGuestCartToUserCart(user.id).catch((error) => {
+          console.error("Guest cart sync error:", error?.message || error);
+        });
+      }
 
       if (isCurrent) {
         await fetchProfile(user.id);

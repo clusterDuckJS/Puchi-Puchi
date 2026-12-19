@@ -6,6 +6,8 @@ export { sortGalleryItemsNewestFirst };
 
 const CATALOG_CACHE_KEY = "puchi-catalog-cache-v1";
 const GALLERY_CACHE_KEY = "puchi-gallery-cache-v1";
+const REVIEW_SUMMARY_CACHE_KEY = "puchi-review-summaries-v1";
+const RECENT_REVIEWS_CACHE_KEY = "puchi-recent-reviews-v1";
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 export const GALLERY_BUCKET = "site-assets";
@@ -227,5 +229,85 @@ export const fetchGalleryImages = async ({ forceRefresh = false } = {}) => {
     const sorted = sortGalleryItemsNewestFirst(mapped);
     writeCache(GALLERY_CACHE_KEY, sorted);
     return sorted;
+  });
+};
+
+export const fetchReviewSummaries = async ({ forceRefresh = false } = {}) => {
+  if (!forceRefresh) {
+    const cached = readCache(REVIEW_SUMMARY_CACHE_KEY);
+    if (cached) return cached;
+  }
+
+  return dedupeRequest(REVIEW_SUMMARY_CACHE_KEY, async () => {
+    try {
+      const { data, error } = await withRequestTimeout(
+        supabase
+          .from("reviews")
+          .select("product_id, rating")
+          .eq("is_approved", true),
+      );
+
+      if (error) throw error;
+
+      const totals = {};
+      (data || []).forEach((row) => {
+        const pid = row?.product_id;
+        const rating = Number(row?.rating);
+        if (!pid || !Number.isFinite(rating) || rating <= 0) return;
+
+        if (!totals[pid]) {
+          totals[pid] = { sum: 0, count: 0 };
+        }
+        totals[pid].sum += rating;
+        totals[pid].count += 1;
+      });
+
+      const summaries = {};
+      Object.entries(totals).forEach(([pid, entry]) => {
+        summaries[pid] = {
+          count: entry.count,
+          average: entry.sum / entry.count,
+        };
+      });
+
+      writeCache(REVIEW_SUMMARY_CACHE_KEY, summaries);
+      return summaries;
+    } catch (error) {
+      console.warn("Review summaries unavailable:", error?.message || error);
+      return {};
+    }
+  });
+};
+
+export const fetchRecentApprovedReviews = async ({ limit = 3, forceRefresh = false } = {}) => {
+  const safeLimit = Math.max(1, Math.min(12, Number(limit) || 3));
+  const cacheKey = `${RECENT_REVIEWS_CACHE_KEY}:${safeLimit}`;
+
+  if (!forceRefresh) {
+    const cached = readCache(cacheKey);
+    if (cached) return cached;
+  }
+
+  return dedupeRequest(cacheKey, async () => {
+    try {
+      const { data, error } = await withRequestTimeout(
+        supabase
+          .from("reviews")
+          .select("id, product_id, product_name, reviewer_first_name, place, rating, review_text, review_image_url, review_date, created_at")
+          .eq("is_approved", true)
+          .order("review_date", { ascending: false })
+          .order("created_at", { ascending: false })
+          .limit(safeLimit),
+      );
+
+      if (error) throw error;
+
+      const list = data || [];
+      writeCache(cacheKey, list);
+      return list;
+    } catch (error) {
+      console.warn("Recent reviews unavailable:", error?.message || error);
+      return [];
+    }
   });
 };

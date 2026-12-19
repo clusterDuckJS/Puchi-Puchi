@@ -162,3 +162,21 @@ export const fetchWishlistProducts = async (userId) => {
     .map((entry) => entry.products)
     .filter((product) => product && product.is_active !== false);
 };
+
+export const fetchWishlistedProductIds = async (userId) => {
+  if (!userId) return [];
+
+  const { data, error } = await supabase
+    .from("wishlists")
+    .select("product_id")
+    .eq("user_id", userId);
+
+  if (error) {
+    if (isMissingWishlistsTableError(error)) {
+      return readLocalWishlist(userId);
+    }
+    throw error;
+  }
+
+  return (data || []).map((entry) => entry.product_id).filter(Boolean);
+};

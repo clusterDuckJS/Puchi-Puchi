@@ -1,8 +1,9 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { LuLogOut, LuMenu, LuSearch, LuShoppingBag, LuUser, LuX } from "react-icons/lu";
+import { LuHeart, LuLogOut, LuMenu, LuSearch, LuShoppingBag, LuUser, LuX } from "react-icons/lu";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import LOGO from "../../assets/puchi_logo_tran.svg";
 import { CART_UPDATED_EVENT, getCartItemCount } from "../../utils/cart";
+import { getGuestCartCount, GUEST_CART_STORAGE_KEY } from "../../utils/guestCart";
 import { useStoreSettings } from "../../utils/storeSettings";
 import { supabase } from "../../utils/supabase";
 import "./header.css";
@@ -15,15 +16,19 @@ function Header({ profile, user }) {
   const location = useLocation();
   const [openAuth, setOpenAuth] = useState(false);
   const [authMode, setAuthMode] = useState("login");
-  const [openMenu, setOpenMenu] = useState(false);
+  const [openMenuPath, setOpenMenuPath] = useState("");
+  const [openMobileSearchPath, setOpenMobileSearchPath] = useState("");
   const [searchDraftState, setSearchDraftState] = useState(null);
   const [openSearchPath, setOpenSearchPath] = useState("");
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const { storePaused } = useStoreSettings();
   const searchInputRef = useRef(null);
+  const mobileSearchInputRef = useRef(null);
   const searchDebounceRef = useRef(null);
   const firstName = profile?.first_name || user?.user_metadata?.first_name;
+  const openMenu = openMenuPath === location.pathname;
+  const openMobileSearch = openMobileSearchPath === location.pathname;
   const shopSearchQuery = location.pathname === "/shop"
     ? (new URLSearchParams(location.search).get("search") || "")
     : "";
@@ -40,7 +45,7 @@ function Header({ profile, user }) {
 
     const refreshCartCount = async () => {
       if (!user?.id) {
-        setCartCount(0);
+        setCartCount(getGuestCartCount());
         return;
       }
 
@@ -59,8 +64,15 @@ function Header({ profile, user }) {
       }
     };
 
+    const handleStorage = (event) => {
+      if (!user?.id && event.key === GUEST_CART_STORAGE_KEY) {
+        refreshCartCount();
+      }
+    };
+
     refreshCartCount();
     window.addEventListener(CART_UPDATED_EVENT, refreshCartCount);
+    window.addEventListener("storage", handleStorage);
 
     const channel = user?.id
       ? supabase
@@ -81,6 +93,7 @@ function Header({ profile, user }) {
     return () => {
       isCurrent = false;
       window.removeEventListener(CART_UPDATED_EVENT, refreshCartCount);
+      window.removeEventListener("storage", handleStorage);
 
       if (channel) {
         supabase.removeChannel(channel);
@@ -93,6 +106,12 @@ function Header({ profile, user }) {
       searchInputRef.current?.focus();
     }
   }, [openSearchInput]);
+
+  useEffect(() => {
+    if (openMobileSearch) {
+      mobileSearchInputRef.current?.focus();
+    }
+  }, [openMobileSearch]);
 
   useEffect(() => {
     if (searchDebounceRef.current) {
@@ -121,7 +140,7 @@ function Header({ profile, user }) {
   }, []);
 
   const closeMobileMenu = () => {
-    setOpenMenu(false);
+    setOpenMenuPath("");
   };
 
   const openAuthModal = (mode) => {
@@ -159,6 +178,7 @@ function Header({ profile, user }) {
 
     setSearchDraftState(null);
     navigateToSearch(query);
+    setOpenMobileSearchPath("");
     closeMobileMenu();
   };
 
@@ -182,6 +202,7 @@ function Header({ profile, user }) {
 
     setSearchDraftState(null);
     navigateToSearch(query);
+    setOpenMobileSearchPath("");
     closeMobileMenu();
   };
 
@@ -226,15 +247,70 @@ function Header({ profile, user }) {
         </NavLink>
 
         {!storePaused && (
-          <button
-            className="mobile-menu-btn"
-            type="button"
-            aria-label={openMenu ? "Close menu" : "Open menu"}
-            aria-expanded={openMenu}
-            onClick={() => setOpenMenu((isOpen) => !isOpen)}
-          >
-            {openMenu ? <LuX /> : <LuMenu />}
-          </button>
+          <div className="mobile-quick-actions">
+            <button
+              className="mobile-action-btn"
+              type="button"
+              aria-label={openMobileSearch ? "Close search" : "Search products"}
+              aria-expanded={openMobileSearch}
+              onClick={() => {
+                setOpenMenuPath("");
+                setOpenMobileSearchPath((current) => (current === location.pathname ? "" : location.pathname));
+              }}
+            >
+              {openMobileSearch ? <LuX aria-hidden="true" /> : <LuSearch aria-hidden="true" />}
+            </button>
+            <NavLink
+              to="/cart"
+              className="mobile-action-btn cart-btn"
+              aria-label={cartCount > 0 ? `Cart, ${cartCount} items` : "Cart"}
+              onClick={() => {
+                setOpenMobileSearchPath("");
+                closeMobileMenu();
+              }}
+            >
+              <LuShoppingBag aria-hidden="true" />
+              {cartCount > 0 && <span className="cart-count">{cartCount}</span>}
+            </NavLink>
+            <button
+              className="mobile-menu-btn"
+              type="button"
+              aria-label={openMenu ? "Close menu" : "Open menu"}
+              aria-expanded={openMenu}
+              onClick={() => {
+                setOpenMobileSearchPath("");
+                setOpenMenuPath((current) => (current === location.pathname ? "" : location.pathname));
+              }}
+            >
+              {openMenu ? <LuX aria-hidden="true" /> : <LuMenu aria-hidden="true" />}
+            </button>
+          </div>
+        )}
+
+        {!storePaused && openMobileSearch && (
+          <search className="mobile-search-bar" aria-label="Search store">
+            <form onSubmit={submitSearch}>
+              <input
+                ref={mobileSearchInputRef}
+                type="search"
+                value={searchQuery}
+                onChange={handleSearchChange}
+                placeholder="Search figurines..."
+                aria-label="Search products"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    setOpenMobileSearchPath("");
+                  }
+                }}
+              />
+              <button type="submit" className="mobile-search-submit" aria-label="Submit search">
+                <LuSearch aria-hidden="true" />
+              </button>
+            </form>
+          </search>
         )}
 
         <div className={`header-menu ${storePaused ? "paused-menu" : ""} ${openMenu ? "open" : ""}`}>
@@ -299,8 +375,19 @@ function Header({ profile, user }) {
 
             {user ? (
               <>
+                {!storePaused && (
+                  <NavLink
+                    to="/profile?tab=wishlist"
+                    className="header-icon-btn wishlist-nav-btn"
+                    aria-label="Wishlist"
+                    title="Wishlist"
+                    onClick={closeMobileMenu}
+                  >
+                    <LuHeart aria-hidden="true" />
+                  </NavLink>
+                )}
                 <NavLink to="/profile" className="user-greeting" onClick={closeMobileMenu}>
-                  <LuUser />
+                  <LuUser aria-hidden="true" />
                   <span>{firstName || "Account"}</span>
                 </NavLink>
                 <button
@@ -315,6 +402,7 @@ function Header({ profile, user }) {
                   disabled={isLoggingOut}
                 >
                   <LuLogOut size={18} aria-hidden="true" />
+                  <span className="logout-label-mobile">Log out</span>
                 </button>
               </>
             ) : (
@@ -339,11 +427,11 @@ function Header({ profile, user }) {
             {!storePaused && (
               <NavLink
                 to="/cart"
-                className="header-icon-btn cart-btn"
-                aria-label="Cart"
+                className="header-icon-btn cart-btn desktop-cart-btn"
+                aria-label={cartCount > 0 ? `Cart, ${cartCount} items` : "Cart"}
                 onClick={closeMobileMenu}
               >
-                <LuShoppingBag />
+                <LuShoppingBag aria-hidden="true" />
                 {cartCount > 0 && <span className="cart-count">{cartCount}</span>}
               </NavLink>
             )}

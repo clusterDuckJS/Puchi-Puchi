@@ -5,6 +5,7 @@ import { fetchStoreSettings } from "./storeSettings"
 import { supabase } from "./supabase"
 
 export const CART_UPDATED_EVENT = "puchi-cart-updated"
+export const CUSTOM_NOTES_MAX_LENGTH = 500
 export const CUSTOM_BASE_FEE = 10000
 export const GIFT_BOX_FEE = 15000
 export const INSURANCE_AMOUNT = 10000
@@ -239,6 +240,7 @@ export const addItemToCart = async ({
   price,
   customImageUrl,
   whatsappNumber = "",
+  customerNotes = "",
   customBaseText = "",
   customBaseFee = 0,
   customTextType = null,
@@ -264,6 +266,7 @@ export const addItemToCart = async ({
 
   const hasCustomUpload = Boolean(customImageUrl)
   const normalizedWhatsAppNumber = whatsappNumber.trim().slice(0, 32)
+  const normalizedCustomerNotes = String(customerNotes || "").trim().slice(0, CUSTOM_NOTES_MAX_LENGTH)
   const normalizedAddOns = (Array.isArray(selectedAddOns) ? selectedAddOns : [])
     .filter((addon) => addon && (addon.id || addon.label))
     .map((addon) => {
@@ -297,7 +300,7 @@ export const addItemToCart = async ({
 
   let cartItem = null
 
-  if (!hasCustomUpload && !normalizedWhatsAppNumber && !normalizedBaseText && !effectiveProductBox && !hasDynamicAddOns) {
+  if (!hasCustomUpload && !normalizedWhatsAppNumber && !normalizedCustomerNotes && !normalizedBaseText && !effectiveProductBox && !hasDynamicAddOns) {
     const { data: matchingItems, error: itemError } = await supabase
       .from("order_items")
       .select(`
@@ -352,13 +355,14 @@ export const addItemToCart = async ({
     cartItem = data
   }
 
-  if (hasCustomUpload || normalizedWhatsAppNumber || normalizedBaseText || effectiveProductBox || hasDynamicAddOns) {
+  if (hasCustomUpload || normalizedWhatsAppNumber || normalizedCustomerNotes || normalizedBaseText || effectiveProductBox || hasDynamicAddOns) {
     const { error } = await supabase
       .from("custom_uploads")
       .insert({
         order_item_id: cartItem.id,
         image_url: customImageUrl || null,
         whatsapp_number: normalizedWhatsAppNumber || null,
+        customer_notes: normalizedCustomerNotes || null,
         base_text: normalizedBaseText || null,
         base_fee: baseFee,
         custom_text_type: normalizedTextType,
@@ -522,6 +526,7 @@ export const fetchCart = async (userId) => {
         id,
         image_url,
         whatsapp_number,
+        customer_notes,
         base_text,
         base_fee,
         custom_text_type,

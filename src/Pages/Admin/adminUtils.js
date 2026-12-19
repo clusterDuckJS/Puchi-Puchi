@@ -10,6 +10,7 @@ export const currency = new Intl.NumberFormat("en-IN", {
 export const USER_DISPLAY_ID_START = 1;
 export const SITE_ASSETS_BUCKET = "site-assets";
 export const PRODUCT_ASSETS_FOLDER = "products";
+export const ADDON_ASSETS_FOLDER = "addons";
 export const GALLERY_ASSETS_FOLDER = "gallery";
 export const SITE_ASSET_MAX_BYTES = 10 * 1024 * 1024;
 export const SITE_ASSET_MIME_TYPES = new Map([

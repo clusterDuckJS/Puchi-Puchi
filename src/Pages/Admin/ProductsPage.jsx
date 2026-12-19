@@ -50,6 +50,7 @@ import {
 import { supabase } from "../../utils/supabase";
 import { PageHeader, RichTextEditor, SearchField } from "./AdminShared";
 import {
+  ADDON_ASSETS_FOLDER,
   centsToRupees,
   currency,
   hasCategory,
@@ -92,6 +93,7 @@ const createBlankAddOn = () => ({
   requires_image: false,
   image_label: "",
   image_placeholder: "",
+  preview_image_url: "",
 });
 
 const toFormAddOn = (addon) => ({
@@ -104,6 +106,7 @@ const toFormAddOn = (addon) => ({
   requires_image: Boolean(addon.requires_image),
   image_label: addon.image_label || "",
   image_placeholder: addon.image_placeholder || "",
+  preview_image_url: addon.preview_image_url || "",
 });
 
 const createBlankProductForm = () => ({
@@ -410,6 +413,7 @@ function ProductFormModal({
   onAddAddOn,
   onAddPresetAddOn,
   onChangeAddOn,
+  onUploadAddOnPreview,
   onRemoveAddOn,
   onVariantChange,
   onVariantImageChange,
@@ -857,6 +861,56 @@ function ProductFormModal({
                             />
                           </div>
                         )}
+                      </div>
+
+                      <div className="admin-field">
+                        <label htmlFor={`addonPreviewUrl-${addonIndex}`}>Preview image (optional)</label>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+                          {addon.preview_image_url && (
+                            <img
+                              src={addon.preview_image_url}
+                              alt=""
+                              style={{ width: "2.75rem", height: "2.75rem", borderRadius: "0.5rem", objectFit: "cover", border: "1px solid #ecc0cf" }}
+                            />
+                          )}
+                          <input
+                            id={`addonPreviewUrl-${addonIndex}`}
+                            type="url"
+                            style={{ flex: "1 1 12rem", minWidth: 0 }}
+                            placeholder="https://... or upload a sample image"
+                            value={addon.preview_image_url || ""}
+                            onChange={(event) => onChangeAddOn(addonIndex, "preview_image_url", event.target.value)}
+                          />
+                          <label
+                            className={`admin-file-upload-button is-compact ${uploadingImageKey === `addon-${addonIndex}` ? "is-disabled" : ""}`}
+                            title="Upload add-on preview image"
+                            aria-disabled={isBusy}
+                          >
+                            <input
+                              type="file"
+                              accept={SITE_ASSET_IMAGE_ACCEPT}
+                              disabled={isBusy}
+                              onChange={(event) => {
+                                const file = event.target.files?.[0];
+                                event.target.value = "";
+                                if (file) onUploadAddOnPreview?.(addonIndex, file);
+                              }}
+                            />
+                            <LuUpload aria-hidden="true" />
+                            <span>{uploadingImageKey === `addon-${addonIndex}` ? "Uploading..." : addon.preview_image_url ? "Replace" : "Upload"}</span>
+                          </label>
+                          {addon.preview_image_url && (
+                            <button
+                              type="button"
+                              className="admin-dialog-remove-btn"
+                              aria-label="Remove add-on preview image"
+                              onClick={() => onChangeAddOn(addonIndex, "preview_image_url", "")}
+                              disabled={isBusy}
+                            >
+                              <LuX aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -1562,6 +1616,24 @@ function ProductsPage() {
     }
   };
 
+  const uploadAddOnPreviewImage = async (addonIndex, file) => {
+    if (!file) return;
+
+    const uploadKey = `addon-${addonIndex}`;
+    setFormError("");
+    setUploadingImageKey(uploadKey);
+
+    try {
+      const { publicUrl } = await uploadSiteAssetImage(file, ADDON_ASSETS_FOLDER);
+      changeAddOn(addonIndex, "preview_image_url", publicUrl);
+    } catch (uploadError) {
+      console.error("Add-on preview upload error:", uploadError);
+      setFormError(uploadError.message || "We could not upload that add-on preview image.");
+    } finally {
+      setUploadingImageKey("");
+    }
+  };
+
   const uploadDescriptionImage = async (file) => {
     if (!file) return "";
 
@@ -1726,6 +1798,11 @@ function ProductsPage() {
 
       const requiresText = Boolean(rawAddon.requires_text);
       const requiresImage = Boolean(rawAddon.requires_image);
+      const previewImageUrl = String(rawAddon.preview_image_url || "").trim();
+      if (previewImageUrl && !isSafeImageUrl(previewImageUrl)) {
+        setFormError(`Add-on "${label}" preview image URL must start with https://, http://, or /.`);
+        return;
+      }
       normalizedAddOns.push({
         id: uniqueId,
         label: label.slice(0, 80),
@@ -1741,6 +1818,7 @@ function ProductsPage() {
         image_placeholder: requiresImage
           ? (String(rawAddon.image_placeholder || "").trim().slice(0, 100) || "PNG, JPG, WEBP, or HEIC up to 15MB")
           : "",
+        ...(previewImageUrl ? { preview_image_url: previewImageUrl } : {}),
       });
     }
 
@@ -2268,6 +2346,7 @@ function ProductsPage() {
           onAddAddOn={addAddOn}
           onAddPresetAddOn={addPresetAddOn}
           onChangeAddOn={changeAddOn}
+          onUploadAddOnPreview={uploadAddOnPreviewImage}
           onRemoveAddOn={removeAddOn}
           onVariantChange={handleVariantChange}
           onVariantImageChange={handleVariantImageChange}

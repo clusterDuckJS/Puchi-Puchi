@@ -1,9 +1,9 @@
 .site-footer {
   width: 100%;
-  padding: 3.2rem 10.5vw 2.25rem;
+  padding: 3.5rem max(2rem, calc((100vw - var(--container-max)) / 2 + 2rem)) 2.25rem;
   border-top: 1px solid #ead9dd;
   background: #fff5f7;
-  color: #965a68;
+  color: var(--color-text-muted);
 }
 
 .footer-content {
@@ -28,7 +28,7 @@
 
 .footer-brand p {
   margin: 0;
-  color: #965a68;
+  color: var(--color-text-muted);
   font-size: 0.98rem;
   line-height: 1.6;
 }
@@ -74,7 +74,7 @@
 }
 
 .footer-nav a {
-  color: #965a68;
+  color: var(--color-text-muted);
   font-size: 0.98rem;
   line-height: 1.35;
   text-decoration: none;
@@ -82,7 +82,7 @@
 }
 
 .footer-nav a:hover {
-  color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 
 .footer-bottom {
@@ -92,7 +92,7 @@
   margin-top: 3rem;
   padding-top: 2.1rem;
   border-top: 1px solid #ead9dd;
-  color: #965a68;
+  color: var(--color-text-muted);
 }
 
 .footer-bottom small {
@@ -106,7 +106,7 @@
 
 @media screen and (max-width: 1024px) {
   .site-footer {
-    padding-inline: 4rem;
+    padding-inline: 2rem;
   }
 
   .footer-content {

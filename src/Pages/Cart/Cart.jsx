@@ -20,6 +20,13 @@ import {
   SHIPPING_OPTIONS,
   updateCartItemQuantity,
 } from "../../utils/cart"
+import {
+  fetchGuestCart,
+  getGuestFile,
+  GUEST_CART_SYNCED_EVENT,
+  removeGuestCartItem,
+  updateGuestCartItemQuantity,
+} from "../../utils/guestCart"
 import { getFunctionErrorMessage, openCashfreeCheckout } from "../../utils/cashfree"
 import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomReferenceLink"
 import { getSelectedAddOnList, isCustomProduct, PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products"
@@ -57,6 +64,46 @@ const readCheckoutPrefs = () => {
   }
 }
 
+function GuestReferenceLink({ fileKey, label = "View saved photo", className = "" }) {
+  const [opening, setOpening] = useState(false)
+  const [error, setError] = useState("")
+
+  const handleOpen = async () => {
+    if (!fileKey || opening) return
+    setOpening(true)
+    setError("")
+
+    try {
+      const file = await getGuestFile(fileKey)
+      if (!file) {
+        setError("Photo unavailable. Re-add item if needed.")
+        return
+      }
+      const objectUrl = URL.createObjectURL(file)
+      window.open(objectUrl, "_blank", "noopener,noreferrer")
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000)
+    } catch {
+      setError("Could not open local photo.")
+    } finally {
+      setOpening(false)
+    }
+  }
+
+  return (
+    <span className="custom-reference-link-wrap">
+      <button
+        type="button"
+        className={`custom-reference-link-btn ${className}`.trim()}
+        onClick={handleOpen}
+        disabled={opening}
+      >
+        {opening ? "Opening..." : label}
+      </button>
+      {error && <small className="text-error">{error}</small>}
+    </span>
+  )
+}
+
 function Cart() {
   const navigate = useNavigate()
   const [initialPrefs] = useState(readCheckoutPrefs)
@@ -66,6 +113,7 @@ function Cart() {
   const [loading, setLoading] = useState(true)
   const [busyItemId, setBusyItemId] = useState("")
   const [errorMessage, setErrorMessage] = useState("")
+  const [syncNotice, setSyncNotice] = useState("")
   const [shippingMethod, setShippingMethod] = useState(initialPrefs.shippingMethod)
   const [hasInsurance, setHasInsurance] = useState(initialPrefs.hasInsurance)
   const [craftingSpeed, setCraftingSpeed] = useState(initialPrefs.craftingSpeed)
@@ -86,8 +134,9 @@ function Cart() {
       setUserId(currentUserId)
 
       if (!currentUserId) {
-        setOrder(null)
-        setItems([])
+        const guestCart = fetchGuestCart()
+        setOrder(guestCart.order)
+        setItems(guestCart.items)
         return
       }
 
@@ -156,6 +205,21 @@ function Cart() {
   useEffect(() => {
     loadCart()
 
+    const handleGuestSynced = (event) => {
+      const detail = event?.detail || {}
+      if (detail.syncedCount > 0) {
+        setSyncNotice(
+          `Moved ${detail.syncedCount} saved item${detail.syncedCount === 1 ? "" : "s"} into your account cart.`,
+        )
+      }
+      if (detail.failedCount > 0 && Array.isArray(detail.errors) && detail.errors.length > 0) {
+        setErrorMessage(detail.errors[0])
+      }
+      loadCart()
+    }
+
+    window.addEventListener(GUEST_CART_SYNCED_EVENT, handleGuestSynced)
+
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const nextUserId = session?.user?.id || null
       if (nextUserId !== userId) {
@@ -164,6 +228,7 @@ function Cart() {
     })
 
     return () => {
+      window.removeEventListener(GUEST_CART_SYNCED_EVENT, handleGuestSynced)
       listener.subscription.unsubscribe()
     }
   }, [loadCart, userId])
@@ -211,6 +276,17 @@ function Cart() {
     setErrorMessage("")
 
     try {
+      if (item.isGuest || !userId) {
+        updateGuestCartItemQuantity(item.id, nextQuantity)
+        if (nextQuantity <= 0) {
+          trackRemoveFromCart({ item })
+        }
+        const guestCart = fetchGuestCart()
+        setOrder(guestCart.order)
+        setItems(guestCart.items)
+        return
+      }
+
       await updateCartItemQuantity({
         itemId: item.id,
         orderId: order.id,
@@ -239,6 +315,15 @@ function Cart() {
     setErrorMessage("")
 
     try {
+      if (item.isGuest || !userId) {
+        removeGuestCartItem(item.id)
+        trackRemoveFromCart({ item })
+        const guestCart = fetchGuestCart()
+        setOrder(guestCart.order)
+        setItems(guestCart.items)
+        return
+      }
+
       await removeCartItem({
         itemId: item.id,
         orderId: order.id,
@@ -323,22 +408,12 @@ function Cart() {
 
         <h1>Your Cart</h1>
 
+        {syncNotice && <p className="cart-status" role="status">{syncNotice}</p>}
         {errorMessage && <p className="cart-error" role="alert">{errorMessage}</p>}
 
         {loading && <p className="cart-status">Loading your cart...</p>}
 
-        {!loading && !userId && (
-          <div className="cart-empty">
-            <LuShoppingBag />
-            <h2>Log in to view your cart</h2>
-            <p>Your saved items live with your Puchi Puchi account.</p>
-            <button className="primary" type="button" onClick={() => navigate("/profile?redirect=/cart")}>
-              Log In
-            </button>
-          </div>
-        )}
-
-        {!loading && userId && items.length === 0 && (
+        {!loading && items.length === 0 && (
           <div className="cart-empty">
             <LuShoppingBag />
             <h2>Your cart is empty</h2>
@@ -346,10 +421,15 @@ function Cart() {
             <NavLink to="/shop" className="cart-shop-link">
               Shop Figurines
             </NavLink>
+            {!userId && (
+              <button className="secondary sm" type="button" onClick={() => navigate("/profile?redirect=/cart")}>
+                Log In to view saved cart
+              </button>
+            )}
           </div>
         )}
 
-        {!loading && userId && items.length > 0 && (
+        {!loading && items.length > 0 && (
           <div className="cart-grid">
             <div className="cart-main-flow">
               <section className="cart-panel">
@@ -382,8 +462,18 @@ function Cart() {
                               label="View uploaded reference"
                             />
                           )}
+                          {customUpload?.guest_image_key && (
+                            <GuestReferenceLink
+                              className="cart-custom-reference"
+                              fileKey={customUpload.guest_image_key}
+                              label={`View saved photo (${customUpload.guest_image_name || "reference"})`}
+                            />
+                          )}
                           {customUpload?.whatsapp_number && (
                             <span className="cart-custom-base">WhatsApp preview: {customUpload.whatsapp_number}</span>
+                          )}
+                          {customUpload?.customer_notes && (
+                            <span className="cart-custom-base">Notes: {customUpload.customer_notes}</span>
                           )}
                           {selectedAddOns.map((addon, idx) => (
                             <Fragment key={`${addon.id || addon.label}-${idx}`}>
@@ -397,6 +487,13 @@ function Cart() {
                                   className="cart-custom-reference"
                                   value={addon.image_url}
                                   label={`View photo (${addon.label})`}
+                                />
+                              )}
+                              {addon.image_key && (
+                                <GuestReferenceLink
+                                  className="cart-custom-reference"
+                                  fileKey={addon.image_key}
+                                  label={`View saved photo (${addon.label})`}
                                 />
                               )}
                             </Fragment>
@@ -442,14 +539,29 @@ function Cart() {
               <section className="cart-panel cart-address-panel">
                 <div className="cart-panel-heading">
                   <h2>Delivery Address</h2>
-                  <button type="button" onClick={() => navigate("/profile?tab=addresses")}>
-                    Manage Addresses
-                  </button>
+                  {userId && (
+                    <button type="button" onClick={() => navigate("/profile?tab=addresses")}>
+                      Manage Addresses
+                    </button>
+                  )}
                 </div>
 
-                {addressesLoading && <p className="cart-inline-status">Loading saved addresses...</p>}
-                {!addressesLoading && addressesError && <p className="cart-inline-status error">{addressesError}</p>}
-                {!addressesLoading && !addressesError && addresses.length === 0 && (
+                {!userId && (
+                  <div className="cart-no-address">
+                    <LuMapPin />
+                    <div>
+                      <h3>Sign in to pick your address &amp; pay</h3>
+                      <p>Your cart items and uploaded photos are saved in this browser and will move to your account automatically when you log in.</p>
+                    </div>
+                    <button type="button" onClick={() => navigate("/profile?redirect=/cart")}>
+                      Log In
+                    </button>
+                  </div>
+                )}
+
+                {userId && addressesLoading && <p className="cart-inline-status">Loading saved addresses...</p>}
+                {userId && !addressesLoading && addressesError && <p className="cart-inline-status error">{addressesError}</p>}
+                {userId && !addressesLoading && !addressesError && addresses.length === 0 && (
                   <div className="cart-no-address">
                     <LuMapPin />
                     <div>
@@ -462,7 +574,7 @@ function Cart() {
                   </div>
                 )}
 
-                {!addressesLoading && !addressesError && addresses.length > 0 && (
+                {userId && !addressesLoading && !addressesError && addresses.length > 0 && (
                   <div className="cart-address-list" aria-label="Select delivery address">
                     {addresses.map((address) => {
                       const isSelected = selectedAddressId === address.id
@@ -583,7 +695,7 @@ function Cart() {
                     />
                     <span>
                       <strong>The Puchi Armor Guarantee</strong>
-                      <small>Premium packaging plus a free replacement if anything breaks on the way.</small>
+                      <small>Expanding foam, double-box packing, and free no-return replacement for transit damage (unboxing video required within 24 hrs).</small>
                     </span>
                     <em>+{formatCartPrice(INSURANCE_AMOUNT)}</em>
                   </label>
@@ -637,18 +749,30 @@ function Cart() {
                 <strong>{formatCartPrice(total)}</strong>
               </div>
 
-              <button
-                className="primary cart-checkout-button"
-                type="button"
-                onClick={handleCheckout}
-                disabled={isCheckingOut || !selectedAddressId}
-              >
-                {isCheckingOut ? "Opening Checkout..." : "Proceed to Checkout"}
-              </button>
-              {!addressesLoading && !addressesError && addresses.length === 0 && (
-                <p className="cart-checkout-address-message">
-                  Add a delivery address before you proceed to checkout.
-                </p>
+              {userId ? (
+                <>
+                  <button
+                    className="primary cart-checkout-button"
+                    type="button"
+                    onClick={handleCheckout}
+                    disabled={isCheckingOut || !selectedAddressId}
+                  >
+                    {isCheckingOut ? "Opening Checkout..." : "Proceed to Checkout"}
+                  </button>
+                  {!addressesLoading && !addressesError && addresses.length === 0 && (
+                    <p className="cart-checkout-address-message">
+                      Add a delivery address before you proceed to checkout.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <button
+                  className="primary cart-checkout-button"
+                  type="button"
+                  onClick={() => navigate("/profile?redirect=/cart")}
+                >
+                  Log in to Checkout
+                </button>
               )}
               <p>Secure checkout | India-wide shipping</p>
             </aside>

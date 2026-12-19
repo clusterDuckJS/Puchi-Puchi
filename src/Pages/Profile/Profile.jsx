@@ -202,6 +202,7 @@ function OrdersTab({ orders, loading, error }) {
                         />
                       )}
                       {customUpload?.whatsapp_number && <small>WhatsApp preview: {customUpload.whatsapp_number}</small>}
+                      {customUpload?.customer_notes && <small>Your notes: {customUpload.customer_notes}</small>}
                       {getSelectedAddOnList(customUpload).map((addon, idx) => (
                         <Fragment key={`${addon.id || addon.label}-${idx}`}>
                           <small>
@@ -534,6 +535,7 @@ function Profile({ user, profile, onProfileUpdated }) {
               id,
               image_url,
               whatsapp_number,
+              customer_notes,
               base_text,
               base_fee,
               custom_text_type,

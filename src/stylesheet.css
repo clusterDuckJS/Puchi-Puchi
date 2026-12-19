@@ -13,11 +13,19 @@
   interpolate-size: allow-keywords;
 
   --color-primary: #dd5f89;
+  --color-primary-strong: #c23868;
+  --color-primary-strong-hover: #a82e59;
+  --color-primary-text: #b83a66;
+  --color-primary-pill-text: #a8325b;
   --color-primary-light: rgb(242 140 157 / 10%);
   --color-primary-light-50: #fef3e8;
   --color-text-light: #111827;
+  --color-text-muted: #6e4d57;
+  --color-text-soft: #78535f;
   --color-success: #16a34a;
-  --color-error: #ff4141;
+  --color-error: #dc2626;
+  --container-max: 1216px;
+  --header-height: 5.25rem;
 }
 
 /* start---------------CSS resets---------------start */
@@ -67,9 +75,9 @@ section {
   }
 
   &.active {
-    background: var(--color-primary);
+    background: var(--color-primary-strong);
     color: #fff;
-    border-color: gainsboro;
+    border-color: var(--color-primary-strong);
   }
 }
 
@@ -99,7 +107,7 @@ section {
 }
 
 .color-primary {
-  color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 
 .color-success {
@@ -123,7 +131,7 @@ section {
 }
 
 .text-primary {
-  color: var(--color-primary);
+  color: var(--color-primary-text);
 }
 
 .text-light {
@@ -229,7 +237,7 @@ textarea {
   }
 
   &::placeholder {
-    color: hsl(340 18% 48%);
+    color: var(--color-text-soft);
     font-size: 0.9rem;
   }
 
@@ -279,8 +287,12 @@ button {
   border-radius: 5rem;
 
   &.primary {
-    background-color: var(--color-primary);
+    background-color: var(--color-primary-strong);
     color: white;
+
+    &:hover:not(:disabled) {
+      background-color: var(--color-primary-strong-hover);
+    }
 
     &.sm {
       padding: 0.4rem 1rem;
@@ -290,7 +302,7 @@ button {
   &.secondary {
     background-color: transparent;
     border: 2px solid var(--color-primary);
-    color: var(--color-primary);
+    color: var(--color-primary-text);
   }
 
   &.cancel {
@@ -343,7 +355,7 @@ button {
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--color-primary);
+  color: var(--color-primary-text);
   font-size: 0.9rem;
   font-weight: 800;
   text-decoration: underline;

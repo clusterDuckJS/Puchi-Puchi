@@ -10,6 +10,7 @@ import {
   LuShieldCheck,
   LuSparkles,
 } from "react-icons/lu";
+import { formatCartPrice, INSURANCE_AMOUNT } from "../../utils/cart";
 import { formatWorkingDaysLabel, useStoreSettings } from "../../utils/storeSettings";
 import "./faq.css";
 
@@ -311,8 +312,8 @@ function Faq() {
         <div className="faq-guarantee-note">
           <LuShieldCheck />
           <span>
-            100% replacement guarantee for transit damage.{" "}
-            <Link to="/faq#returns">T&Cs apply.</Link>
+            Optional Puchi Armor Guarantee (+{formatCartPrice(INSURANCE_AMOUNT)} at checkout) covers free no-return transit damage replacement.{" "}
+            <Link to="/faq#returns">Unboxing video &amp; T&amp;Cs apply.</Link>
           </span>
         </div>
       </section>

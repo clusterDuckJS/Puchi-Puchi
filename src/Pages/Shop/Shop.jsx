@@ -1,15 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { LuSearch, LuX } from 'react-icons/lu'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import ProductCard from '../../Components/ProductCard/ProductCard'
-import { fetchActiveProducts } from '../../utils/catalogCache'
-import { getLowestVariantPrice, isProductAvailable, parseListField } from '../../utils/products'
+import { fetchActiveProducts, fetchReviewSummaries } from '../../utils/catalogCache'
+import { getLowestVariantPrice, isCustomProduct, isProductAvailable, parseListField } from '../../utils/products'
 import { isTimeoutError } from '../../utils/request'
 import { stripRichText } from '../../utils/richText'
 import { useStoreSettings } from '../../utils/storeSettings'
+import { useWishlistIds } from '../../utils/useWishlistIds'
 import { buildGaItem, trackSearch, trackViewItemList } from '../../utils/analytics'
 import './shop.css'
 
+const AuthForm = lazy(() => import('../../Components/Auth/AuthForm'))
+const AuthModal = lazy(() => import('../../Components/Auth/AuthModal'))
+
 const PAGE_SIZE = 12
+
+const COLLECTION_FILTERS = [
+  { key: 'new-arrivals', label: 'New Arrivals' },
+  { key: 'best-sellers', label: 'Best Sellers' },
+  { key: 'custom', label: 'Made on Order' },
+]
 
 const normalizeCategory = (category) => category?.trim().toLowerCase() || ''
 
@@ -33,15 +44,35 @@ function Shop() {
   const selectedCategory = normalizeCategory(searchParams.get('category')) || 'all'
   const sortOrder = searchParams.get('sort') || 'newest'
   const filterParam = searchParams.get('filter') || ''
-  const newArrivalsOnly = filterParam === 'new-arrivals'
+  const activeCollectionFilter = COLLECTION_FILTERS.some((item) => item.key === filterParam) ? filterParam : ''
   const inStockOnly = searchParams.get('inStock') === '1'
+  const [searchDraft, setSearchDraft] = useState(searchTerm)
   const [products, setProducts] = useState([])
+  const [reviewSummaries, setReviewSummaries] = useState({})
   const storeSettings = useStoreSettings()
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState('')
   const trackedListKeyRef = useRef('')
   const trackedSearchRef = useRef('')
+  const searchDebounceRef = useRef(null)
+  const {
+    wishlistIds,
+    toggleProduct,
+    authPromptOpen,
+    setAuthPromptOpen,
+    refreshWishlist,
+  } = useWishlistIds()
+
+  useEffect(() => {
+    setSearchDraft(searchTerm)
+  }, [searchTerm])
+
+  useEffect(() => () => {
+    if (searchDebounceRef.current) {
+      window.clearTimeout(searchDebounceRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     let isCurrent = true
@@ -51,9 +82,13 @@ function Shop() {
       setErrorMessage('')
 
       try {
-        const data = await fetchActiveProducts()
+        const [data, summaries] = await Promise.all([
+          fetchActiveProducts(),
+          fetchReviewSummaries().catch(() => ({})),
+        ])
         if (!isCurrent) return
         setProducts(data || [])
+        setReviewSummaries(summaries || {})
       } catch (error) {
         if (isCurrent) {
           console.error('Shop products error:', error)
@@ -80,7 +115,7 @@ function Shop() {
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE)
-  }, [selectedCategory, searchTerm, sortOrder, inStockOnly, newArrivalsOnly])
+  }, [selectedCategory, searchTerm, sortOrder, inStockOnly, activeCollectionFilter])
 
   const updateFilterParam = (key, value) => {
     const next = new URLSearchParams(searchParams)
@@ -90,6 +125,39 @@ function Shop() {
       next.set(key, value)
     }
     setSearchParams(next, { replace: true })
+  }
+
+  const clearAllFilters = () => {
+    if (searchDebounceRef.current) {
+      window.clearTimeout(searchDebounceRef.current)
+      searchDebounceRef.current = null
+    }
+    setSearchDraft('')
+    setSearchParams(new URLSearchParams(), { replace: true })
+    window.dispatchEvent(new Event('puchi-clear-search'))
+  }
+
+  const handleSearchInputChange = (event) => {
+    const nextValue = event.target.value
+    setSearchDraft(nextValue)
+
+    if (searchDebounceRef.current) {
+      window.clearTimeout(searchDebounceRef.current)
+    }
+
+    searchDebounceRef.current = window.setTimeout(() => {
+      updateFilterParam('search', nextValue.trim())
+      searchDebounceRef.current = null
+    }, 250)
+  }
+
+  const handleSearchSubmit = (event) => {
+    event.preventDefault()
+    if (searchDebounceRef.current) {
+      window.clearTimeout(searchDebounceRef.current)
+      searchDebounceRef.current = null
+    }
+    updateFilterParam('search', searchDraft.trim())
   }
 
   const categories = useMemo(() => {
@@ -120,7 +188,9 @@ function Shop() {
       )
 
       if (!matchesCategory) return false
-      if (newArrivalsOnly && !product.is_new_arrival) return false
+      if (activeCollectionFilter === 'new-arrivals' && !product.is_new_arrival) return false
+      if (activeCollectionFilter === 'best-sellers' && !product.is_best_seller) return false
+      if (activeCollectionFilter === 'custom' && !isCustomProduct(product)) return false
       if (inStockOnly && !isProductAvailable(product, storeSettings)) return false
       if (!normalizedSearchTerm) return true
 
@@ -147,10 +217,49 @@ function Shop() {
     }
 
     return filtered
-  }, [products, selectedCategory, searchTerm, inStockOnly, newArrivalsOnly, sortOrder, storeSettings])
+  }, [products, selectedCategory, searchTerm, inStockOnly, activeCollectionFilter, sortOrder, storeSettings])
 
   const visibleProducts = filteredProducts.slice(0, visibleCount)
   const hasMoreProducts = visibleProducts.length < filteredProducts.length
+
+  const activeChips = useMemo(() => {
+    const chips = []
+    if (searchTerm) {
+      chips.push({
+        key: 'search',
+        label: `Search: "${searchTerm}"`,
+        onRemove: () => {
+          setSearchDraft('')
+          updateFilterParam('search', '')
+          window.dispatchEvent(new Event('puchi-clear-search'))
+        },
+      })
+    }
+    if (selectedCategory !== 'all') {
+      chips.push({
+        key: 'category',
+        label: `Category: ${formatCategory(selectedCategory)}`,
+        onRemove: () => updateFilterParam('category', 'all'),
+      })
+    }
+    if (activeCollectionFilter) {
+      const collectionLabel = COLLECTION_FILTERS.find((item) => item.key === activeCollectionFilter)?.label || activeCollectionFilter
+      chips.push({
+        key: 'filter',
+        label: collectionLabel,
+        onRemove: () => updateFilterParam('filter', ''),
+      })
+    }
+    if (inStockOnly) {
+      chips.push({
+        key: 'inStock',
+        label: 'In stock only',
+        onRemove: () => updateFilterParam('inStock', ''),
+      })
+    }
+    return chips
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchTerm, selectedCategory, activeCollectionFilter, inStockOnly, searchParams])
 
   useEffect(() => {
     if (loading || errorMessage) return
@@ -160,7 +269,7 @@ function Shop() {
       trackSearch({ searchTerm })
     }
 
-    const listKey = `${selectedCategory}:${sortOrder}:${inStockOnly ? '1' : '0'}:${searchTerm}`
+    const listKey = `${selectedCategory}:${activeCollectionFilter}:${sortOrder}:${inStockOnly ? '1' : '0'}:${searchTerm}`
     if (filteredProducts.length > 0 && trackedListKeyRef.current !== listKey) {
       trackedListKeyRef.current = listKey
       trackViewItemList({
@@ -173,7 +282,7 @@ function Shop() {
         })),
       })
     }
-  }, [loading, errorMessage, filteredProducts, selectedCategory, sortOrder, inStockOnly, searchTerm])
+  }, [loading, errorMessage, filteredProducts, selectedCategory, activeCollectionFilter, sortOrder, inStockOnly, searchTerm])
 
   return (
     <main className="shop-page">
@@ -182,44 +291,95 @@ function Shop() {
         <p className="center">
           Browse our adorable chibi figurines and find your perfect companion.
         </p>
+
+        <search className="shop-search-wrap" aria-label="Search collection">
+          <form className="shop-search-form" onSubmit={handleSearchSubmit}>
+            <LuSearch className="shop-search-icon" aria-hidden="true" />
+            <input
+              type="search"
+              value={searchDraft}
+              onChange={handleSearchInputChange}
+              placeholder="Search figurines, characters, or categories..."
+              aria-label="Search figurines"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            {searchDraft && (
+              <button
+                type="button"
+                className="shop-search-clear"
+                aria-label="Clear search"
+                onClick={() => {
+                  if (searchDebounceRef.current) {
+                    window.clearTimeout(searchDebounceRef.current)
+                    searchDebounceRef.current = null
+                  }
+                  setSearchDraft('')
+                  updateFilterParam('search', '')
+                  window.dispatchEvent(new Event('puchi-clear-search'))
+                }}
+              >
+                <LuX aria-hidden="true" />
+              </button>
+            )}
+          </form>
+        </search>
       </section>
 
       <section className="shop-collection" aria-label="Product collection">
-        {(searchTerm || newArrivalsOnly) && (
-          <div className="shop-search-summary">
-            <p>
-              {searchTerm
-                ? <>Search results for <strong>{searchTerm}</strong>{newArrivalsOnly ? ' in New Arrivals' : ''}</>
-                : <>Showing <strong>New Arrivals</strong></>}
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                if (searchTerm) {
-                  updateFilterParam('search', '')
-                  window.dispatchEvent(new Event('puchi-clear-search'))
-                } else {
-                  updateFilterParam('filter', '')
-                }
-              }}
-            >
-              Clear
-            </button>
-          </div>
-        )}
-
-        {categories.length > 1 && (
-          <div className="shop-filter-row" aria-label="Filter products by category">
-            {categories.map((category) => (
+        <div className="shop-filter-scroll-wrap">
+          <div className="shop-filter-row" role="group" aria-label="Filter products by category or collection">
+            {categories.length > 1 && categories.map((category) => (
               <button
                 key={category.key}
                 type="button"
+                aria-pressed={selectedCategory === category.key}
                 className={`shop-filter-pill ${selectedCategory === category.key ? 'active' : ''}`}
                 onClick={() => updateFilterParam('category', category.key)}
               >
                 {category.label}
               </button>
             ))}
+
+            <span className="shop-filter-divider" aria-hidden="true" />
+
+            {COLLECTION_FILTERS.map((collection) => {
+              const isActive = activeCollectionFilter === collection.key
+              return (
+                <button
+                  key={collection.key}
+                  type="button"
+                  aria-pressed={isActive}
+                  className={`shop-filter-pill is-collection ${isActive ? 'active' : ''}`}
+                  onClick={() => updateFilterParam('filter', isActive ? '' : collection.key)}
+                >
+                  {collection.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {activeChips.length > 0 && (
+          <div className="shop-active-filters" aria-label="Active filters">
+            <div className="shop-active-chips">
+              {activeChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  className="shop-active-chip"
+                  onClick={chip.onRemove}
+                  aria-label={`Remove filter ${chip.label}`}
+                >
+                  <span>{chip.label}</span>
+                  <LuX aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+            <button type="button" className="shop-clear-all-btn" onClick={clearAllFilters}>
+              Clear all
+            </button>
           </div>
         )}
 
@@ -257,7 +417,7 @@ function Shop() {
 
         {loading && (
           <div className="shop-status-grid" aria-label="Loading products">
-            {[1, 2, 3].map((item) => (
+            {[1, 2, 3, 4, 5, 6].map((item) => (
               <div className="shop-skeleton-card" key={item}>
                 <span />
                 <small />
@@ -269,21 +429,28 @@ function Shop() {
         )}
 
         {!loading && errorMessage && (
-          <p className="shop-status">{errorMessage}</p>
+          <p className="shop-status" role="alert">{errorMessage}</p>
         )}
 
         {!loading && !errorMessage && filteredProducts.length === 0 && (
-          <p className="shop-status">
-            {searchTerm
-              ? `No figurines match "${searchTerm}" yet.`
-              : 'No figurines found in this collection yet.'}
-          </p>
+          <div className="shop-status">
+            <p>
+              {searchTerm
+                ? `No figurines match "${searchTerm}" with the current filters.`
+                : 'No figurines match these filters yet.'}
+            </p>
+            {activeChips.length > 0 && (
+              <button type="button" className="secondary sm shop-empty-reset" onClick={clearAllFilters}>
+                Clear all filters
+              </button>
+            )}
+          </div>
         )}
 
         {!loading && !errorMessage && visibleProducts.length > 0 && (
           <>
             <div className="shop-product-grid">
-              {visibleProducts.map((product) => (
+              {visibleProducts.map((product, index) => (
                 <ProductCard
                   key={product.id}
                   product={{
@@ -291,6 +458,11 @@ function Shop() {
                     categories: getProductCategories(product).map(formatCategory),
                     category: formatCategory(getProductCategories(product)[0] || product.category),
                   }}
+                  eager={index < 3}
+                  ratingSummary={reviewSummaries[product.id] || null}
+                  customAvailability={storeSettings}
+                  isWishlisted={wishlistIds.has(product.id)}
+                  onToggleWishlist={toggleProduct}
                   onClick={(selectedProduct) => navigate(`/product/${selectedProduct.slug || selectedProduct.id}`)}
                 />
               ))}
@@ -310,6 +482,20 @@ function Shop() {
           </>
         )}
       </section>
+
+      {authPromptOpen && (
+        <Suspense fallback={null}>
+          <AuthModal isOpen={authPromptOpen} onClose={() => setAuthPromptOpen(false)}>
+            <AuthForm
+              initialMode="login"
+              onAuthSuccess={() => {
+                setAuthPromptOpen(false)
+                refreshWishlist()
+              }}
+            />
+          </AuthModal>
+        </Suspense>
+      )}
     </main>
   )
 }

@@ -1,0 +1,94 @@
+.image-lightbox-dialog {
+    width: fit-content;
+    max-width: min(94vw, 60rem);
+    max-height: calc(100dvh - 2.5rem);
+    margin: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 1.25rem;
+    background: transparent;
+    overflow: visible;
+}
+
+.image-lightbox-dialog:modal {
+    overscroll-behavior: contain;
+}
+
+.image-lightbox-dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: rgb(28 12 20 / 84%);
+    backdrop-filter: blur(4px);
+}
+
+.image-lightbox-inner {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.image-lightbox-img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: min(90vw, 56rem);
+    max-height: calc(100dvh - 4rem);
+    border-radius: 1.15rem;
+    background: #fff8fb;
+    object-fit: contain;
+    box-shadow: 0 24px 70px rgb(0 0 0 / 45%);
+}
+
+.image-lightbox-close,
+.image-lightbox-nav {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid rgb(255 255 255 / 40%);
+    border-radius: 999px;
+    background: rgb(42 18 29 / 80%);
+    color: #fff;
+    font-size: 1.3rem;
+    transition: background-color 0.16s ease, transform 0.16s ease;
+}
+
+.image-lightbox-close:hover,
+.image-lightbox-nav:hover {
+    background: var(--color-primary-strong);
+}
+
+.image-lightbox-close {
+    inset-block-start: 0.75rem;
+    inset-inline-end: 0.75rem;
+}
+
+.image-lightbox-nav {
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+}
+
+.image-lightbox-nav.prev {
+    inset-inline-start: 0.75rem;
+}
+
+.image-lightbox-nav.next {
+    inset-inline-end: 0.75rem;
+}
+
+.image-lightbox-counter {
+    position: absolute;
+    inset-block-end: 0.75rem;
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    padding: 0.3rem 0.85rem;
+    border-radius: 999px;
+    background: rgb(42 18 29 / 82%);
+    color: #fff;
+    font-size: 0.84rem;
+    font-weight: 800;
+}

@@ -180,6 +180,7 @@ export const normalizeAddOnOption = (addon = {}, index = 0) => {
   const imagePlaceholder = String(
     addon?.image_placeholder ?? (isLegacyPetAddOn ? PET_FIGURINE_ADD_ON_DEFAULTS.image_placeholder : ""),
   ).trim().slice(0, 100);
+  const previewImageUrl = String(addon?.preview_image_url || addon?.image_url || "").trim();
 
   return {
     id: rawId,
@@ -192,6 +193,7 @@ export const normalizeAddOnOption = (addon = {}, index = 0) => {
     requires_image: requiresImage,
     image_label: imageLabel || (requiresImage ? "Upload reference photo" : ""),
     image_placeholder: imagePlaceholder || (requiresImage ? "PNG, JPG, WEBP, or HEIC up to 15MB" : ""),
+    ...(previewImageUrl ? { preview_image_url: previewImageUrl } : {}),
   };
 };
 
@@ -243,12 +245,14 @@ export const getSelectedAddOnList = (customUpload) => {
       .filter((item) => item && (item.label || item.id))
       .map((item) => {
         const imageUrl = item.image_url ? String(item.image_url).trim() : "";
+        const imageKey = item.image_key ? String(item.image_key).trim() : "";
         return {
           id: String(item.id || ""),
           label: String(item.label || item.id || "Add-on"),
           price: Math.max(0, Math.round(Number(item.price) || 0)),
           text: item.text ? String(item.text).trim() : "",
           ...(imageUrl ? { image_url: imageUrl } : {}),
+          ...(imageKey ? { image_key: imageKey } : {}),
         };
       });
   }

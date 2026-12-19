@@ -45,6 +45,8 @@ function Footer({ storePaused = false }) {
             <h6>Shop</h6>
             <Link to="/shop">All Figurines</Link>
             <Link to="/shop?filter=new-arrivals">New Arrivals</Link>
+            <Link to="/shop?filter=best-sellers">Best Sellers</Link>
+            <Link to="/gallery">Gallery</Link>
           </nav>
         )}
 
@@ -54,6 +56,7 @@ function Footer({ storePaused = false }) {
             <>
               <Link to="/about">About Us</Link>
               <Link to="/faq#shipping">Shipping Info</Link>
+              <Link to="/faq#returns">Returns &amp; Armor</Link>
             </>
           )}
           <a href="mailto:puchipuchi073@gmail.com">Contact</a>

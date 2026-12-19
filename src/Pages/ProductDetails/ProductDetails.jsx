@@ -4,6 +4,10 @@ import { NavLink, useNavigate, useParams } from 'react-router-dom'
 import {
   LuArrowLeft,
   LuCalendarCheck,
+  LuCheck,
+  LuChevronDown,
+  LuChevronLeft,
+  LuChevronRight,
   LuClock3,
   LuHeart,
   LuImagePlus,
@@ -11,22 +15,35 @@ import {
   LuPackageCheck,
   LuPlus,
   LuSend,
+  LuShare2,
   LuShieldCheck,
   LuShoppingBag,
   LuSparkles,
   LuStar,
+  LuTruck,
   LuX,
+  LuZoomIn,
 } from 'react-icons/lu'
 import { supabase } from '../../utils/supabase'
+import ImageLightbox from '../../Components/ImageLightbox/ImageLightbox'
 import ProductCard from '../../Components/ProductCard/ProductCard'
 import {
   addItemToCart,
+  CUSTOM_NOTES_MAX_LENGTH,
   deleteCustomOrderImage,
   formatCartPrice,
+  FREE_STANDARD_SHIPPING_THRESHOLD,
   getCurrentUserId,
+  INSURANCE_AMOUNT,
+  SHIPPING_OPTIONS,
   uploadCustomOrderImage,
 } from '../../utils/cart'
-import { fetchActiveProducts, fetchProductDetailsByKey } from '../../utils/catalogCache'
+import { addGuestCartItem } from '../../utils/guestCart'
+import {
+  fetchActiveProducts,
+  fetchProductDetailsByKey,
+  fetchReviewSummaries,
+} from '../../utils/catalogCache'
 import {
   getLowestPricedVariant,
   getProductAddOns,
@@ -44,6 +61,7 @@ import {
   getCurrentMonthLabel,
   useStoreSettings,
 } from '../../utils/storeSettings'
+import { useWishlistIds } from '../../utils/useWishlistIds'
 import { isProductWishlisted, toggleWishlistProduct } from '../../utils/wishlist'
 import { trackAddToCart, trackAddToWishlist, trackViewItem } from '../../utils/analytics'
 
@@ -56,6 +74,13 @@ const CUSTOM_IMAGE_ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "im
 const CUSTOM_IMAGE_ALLOWED_EXTS = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"]
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const PRODUCT_DRAFT_PREFIX = "puchi-product-draft:"
+const RATING_LABELS = {
+  1: "Poor",
+  2: "Okay",
+  3: "Good",
+  4: "Great",
+  5: "Love it!",
+}
 
 const validateCustomImageFile = (file) => {
   const fileType = String(file.type || "").toLowerCase()
@@ -121,23 +146,29 @@ const formatReviewDate = (value) => value && new Intl.DateTimeFormat("en-IN", {
 
 const StarRating = ({ rating }) => (
   <div className="product-review-stars" aria-label={`${rating} out of 5 stars`}>
-    {[1, 2, 3, 4, 5].map((star) => <LuStar className={star <= rating ? "filled" : ""} key={star} />)}
+    {[1, 2, 3, 4, 5].map((star) => (
+      <LuStar className={star <= rating ? "filled" : ""} key={star} aria-hidden="true" />
+    ))}
   </div>
 )
 
 function ProductReviews({ productId, productName, onStatsChange, onOpenAuth }) {
   const reviewImageInputRef = useRef(null)
   const formHeadingId = useId()
+  const ratingGroupName = useId()
   const [reviews, setReviews] = useState([])
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState("")
   const [isLoggedIn, setIsLoggedIn] = useState(false)
+  const [showReviewForm, setShowReviewForm] = useState(false)
+  const [hoveredRating, setHoveredRating] = useState(0)
   const [form, setForm] = useState(createBlankReviewForm)
   const [formStatus, setFormStatus] = useState("")
   const [formError, setFormError] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [reviewImageFile, setReviewImageFile] = useState(null)
   const [reviewImagePreview, setReviewImagePreview] = useState("")
+  const [lightboxImage, setLightboxImage] = useState(null)
 
   useEffect(() => {
     let active = true
@@ -203,6 +234,7 @@ function ProductReviews({ productId, productName, onStatsChange, onOpenAuth }) {
   const averageRating = reviews.length
     ? reviews.reduce((total, review) => total + Number(review.rating || 0), 0) / reviews.length
     : 0
+  const displayRatingValue = hoveredRating || Number(form.rating || 5)
 
   const handleFormChange = (field, value) => {
     setFormStatus("")
@@ -288,7 +320,7 @@ function ProductReviews({ productId, productName, onStatsChange, onOpenAuth }) {
 
       setForm(createBlankReviewForm())
       clearReviewImage()
-      setFormStatus("Thank you. Your review has been submitted.")
+      setFormStatus("Thank you! Your review has been submitted for approval.")
     } catch (error) {
       if (uploadedImagePath) {
         try {
@@ -311,124 +343,190 @@ function ProductReviews({ productId, productName, onStatsChange, onOpenAuth }) {
           <small>Customer reviews</small>
           <h2>What people say about {productName}</h2>
         </div>
-        <div className="product-review-score">
-          <strong>{reviews.length ? averageRating.toFixed(1) : "0.0"}</strong>
-          <StarRating rating={Math.round(averageRating)} />
-          <span>{reviews.length} review{reviews.length === 1 ? "" : "s"}</span>
+
+        <div className="product-reviews-actions">
+          {reviews.length > 0 ? (
+            <div className="product-review-score">
+              <strong>{averageRating.toFixed(1)}</strong>
+              <StarRating rating={Math.round(averageRating)} />
+              <span>{reviews.length} review{reviews.length === 1 ? "" : "s"}</span>
+            </div>
+          ) : !loading ? (
+            <span className="product-review-new-pill">New · No reviews yet</span>
+          ) : null}
+
+          <button
+            type="button"
+            className="secondary sm product-review-toggle"
+            aria-expanded={showReviewForm}
+            aria-controls={`${formHeadingId}-form`}
+            onClick={() => setShowReviewForm((open) => !open)}
+          >
+            {showReviewForm ? "Close review form" : "Write a Review"}
+          </button>
         </div>
       </div>
 
-      {loading && <p className="product-review-status">Loading reviews...</p>}
-      {!loading && errorMessage && <p className="product-review-status">{errorMessage}</p>}
+      {loading && <p className="product-review-status" role="status">Loading reviews...</p>}
+      {!loading && errorMessage && <p className="product-review-status" role="alert">{errorMessage}</p>}
       {!loading && !errorMessage && reviews.length === 0 && (
-        <p className="product-review-status">No reviews yet. Be the first to share your experience.</p>
+        <p className="product-review-status">No reviews yet. Be the first to share your figurine!</p>
       )}
       {!loading && !errorMessage && reviews.length > 0 && (
         <div className="product-review-list">
-          {reviews.map((review) => (
-            <article className="product-review-card" key={review.id}>
-              <header>
-                <div className="product-review-avatar" aria-hidden="true">{review.reviewer_first_name?.charAt(0) || "P"}</div>
-                <div><strong>{review.reviewer_first_name}</strong><span>{review.place}</span></div>
-                <time>{formatReviewDate(review.review_date)}</time>
-              </header>
-              <StarRating rating={review.rating} />
-              <p>{review.review_text}</p>
-              {String(review.review_image_url || "").trim() && (
-                <img
-                  className="product-review-image"
-                  src={String(review.review_image_url).trim()}
-                  alt={`Photo shared by ${review.reviewer_first_name}`}
-                  loading="lazy"
-                />
-              )}
-              {review.admin_reply_text && (
-                <aside className="product-review-reply">
-                  <strong>Puchi Puchi</strong>
-                  <p>{review.admin_reply_text}</p>
-                </aside>
-              )}
-            </article>
-          ))}
+          {reviews.map((review) => {
+            const imageUrl = String(review.review_image_url || "").trim()
+            return (
+              <article className="product-review-card" key={review.id}>
+                <header>
+                  <div className="product-review-avatar" aria-hidden="true">{review.reviewer_first_name?.charAt(0) || "P"}</div>
+                  <div><strong>{review.reviewer_first_name}</strong><span>{review.place}</span></div>
+                  <time>{formatReviewDate(review.review_date)}</time>
+                </header>
+                <StarRating rating={review.rating} />
+                <p>{review.review_text}</p>
+                {imageUrl && (
+                  <button
+                    type="button"
+                    className="product-review-image-btn"
+                    aria-label={`Zoom photo shared by ${review.reviewer_first_name}`}
+                    onClick={() => setLightboxImage({
+                      src: imageUrl,
+                      alt: `Photo shared by ${review.reviewer_first_name}`,
+                    })}
+                  >
+                    <img
+                      className="product-review-image"
+                      src={imageUrl}
+                      alt={`Photo shared by ${review.reviewer_first_name}`}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </button>
+                )}
+                {review.admin_reply_text && (
+                  <aside className="product-review-reply">
+                    <strong>Puchi Puchi</strong>
+                    <p>{review.admin_reply_text}</p>
+                  </aside>
+                )}
+              </article>
+            )
+          })}
         </div>
       )}
 
-      <form className="product-review-form" aria-labelledby={formHeadingId} onSubmit={submitReview}>
-        <h3 id={formHeadingId}>Leave a review</h3>
-        {!isLoggedIn && (
-          <div className="product-review-message" role="status" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
-            <span>Please log in to submit a review.</span>
-            <button type="button" className="secondary sm" onClick={() => onOpenAuth?.()}>
-              Log In
-            </button>
-          </div>
-        )}
-        <div className="product-review-form-grid">
-          <label>
-            First name
-            <input
-              type="text"
-              name="reviewer_first_name"
-              autoComplete="given-name"
-              value={form.reviewer_first_name}
-              onChange={(event) => handleFormChange("reviewer_first_name", event.target.value.slice(0, 40))}
-              maxLength={40}
-              required
-            />
-          </label>
-          <label>
-            Place
-            <input
-              type="text"
-              name="place"
-              value={form.place}
-              onChange={(event) => handleFormChange("place", event.target.value.slice(0, 80))}
-              maxLength={80}
-              required
-            />
-          </label>
-          <label>
-            Rating
-            <select
-              name="rating"
-              value={form.rating}
-              onChange={(event) => handleFormChange("rating", event.target.value)}
-            >
-              {[5, 4, 3, 2, 1].map((rating) => (
-                <option value={rating} key={rating}>{rating} star{rating === 1 ? "" : "s"}</option>
-              ))}
-            </select>
-          </label>
-          <label className="product-review-form-wide">
-            Review
-            <textarea
-              name="review_text"
-              value={form.review_text}
-              onChange={(event) => handleFormChange("review_text", event.target.value.slice(0, 1000))}
-              maxLength={1000}
-              rows={5}
-              required
-            />
-          </label>
-          <label className="product-review-form-wide product-review-image-upload">
-            Add a photo (optional)
-            <input ref={reviewImageInputRef} type="file" accept="image/*" onChange={handleReviewImageChange} />
-            <small>Any uploaded photo is converted to WebP. Maximum 10MB.</small>
-          </label>
-          {reviewImagePreview && (
-            <div className="product-review-image-preview">
-              <img src={reviewImagePreview} alt="Review upload preview" />
-              <div><strong>{reviewImageFile?.name}</strong><span>Will be saved as WebP</span></div>
-              <button type="button" onClick={clearReviewImage} aria-label="Remove review image"><LuX /></button>
+      {showReviewForm && (
+        <form
+          id={`${formHeadingId}-form`}
+          className="product-review-form"
+          aria-labelledby={formHeadingId}
+          onSubmit={submitReview}
+        >
+          <h3 id={formHeadingId}>Leave a review</h3>
+          {!isLoggedIn && (
+            <div className="product-review-auth-note" role="status">
+              <span>Please log in to submit a review.</span>
+              <button type="button" className="secondary sm" onClick={() => onOpenAuth?.()}>
+                Log In
+              </button>
             </div>
           )}
-        </div>
-        {formError && <p className="product-review-message error" role="alert">{formError}</p>}
-        {formStatus && <p className="product-review-message" role="status">{formStatus}</p>}
-        <button type="submit" className="primary product-review-submit" disabled={isSubmitting}>
-          <LuSend /> {isSubmitting ? "Submitting..." : "Submit Review"}
-        </button>
-      </form>
+          <div className="product-review-form-grid">
+            <label>
+              First name
+              <input
+                type="text"
+                name="reviewer_first_name"
+                autoComplete="given-name"
+                value={form.reviewer_first_name}
+                onChange={(event) => handleFormChange("reviewer_first_name", event.target.value.slice(0, 40))}
+                maxLength={40}
+                required
+              />
+            </label>
+            <label>
+              City / Place
+              <input
+                type="text"
+                name="place"
+                value={form.place}
+                onChange={(event) => handleFormChange("place", event.target.value.slice(0, 80))}
+                maxLength={80}
+                required
+              />
+            </label>
+
+            <fieldset
+              className="product-review-rating-fieldset product-review-form-wide"
+              onMouseLeave={() => setHoveredRating(0)}
+            >
+              <legend>Rating</legend>
+              <div className="product-review-star-picker">
+                {[1, 2, 3, 4, 5].map((star) => {
+                  const isFilled = star <= displayRatingValue
+                  return (
+                    <label
+                      key={star}
+                      className={`star-picker-option${isFilled ? " filled" : ""}`}
+                      onMouseEnter={() => setHoveredRating(star)}
+                    >
+                      <input
+                        type="radio"
+                        name={ratingGroupName}
+                        value={star}
+                        checked={Number(form.rating) === star}
+                        onChange={() => handleFormChange("rating", String(star))}
+                      />
+                      <LuStar aria-hidden="true" />
+                      <span className="visually-hidden">{star} star{star === 1 ? "" : "s"}</span>
+                    </label>
+                  )
+                })}
+                <span className="star-picker-label">
+                  {displayRatingValue}/5 · {RATING_LABELS[displayRatingValue]}
+                </span>
+              </div>
+            </fieldset>
+
+            <label className="product-review-form-wide">
+              Review
+              <textarea
+                name="review_text"
+                value={form.review_text}
+                onChange={(event) => handleFormChange("review_text", event.target.value.slice(0, 1000))}
+                maxLength={1000}
+                rows={4}
+                required
+              />
+            </label>
+            <label className="product-review-form-wide product-review-image-upload">
+              Add a photo (optional)
+              <input ref={reviewImageInputRef} type="file" accept="image/*" onChange={handleReviewImageChange} />
+              <small>Any uploaded photo is converted to WebP. Maximum 10MB.</small>
+            </label>
+            {reviewImagePreview && (
+              <div className="product-review-image-preview">
+                <img src={reviewImagePreview} alt="Review upload preview" />
+                <div><strong>{reviewImageFile?.name}</strong><span>Will be saved as WebP</span></div>
+                <button type="button" onClick={clearReviewImage} aria-label="Remove review image"><LuX aria-hidden="true" /></button>
+              </div>
+            )}
+          </div>
+          {formError && <p className="product-review-message error" role="alert">{formError}</p>}
+          {formStatus && <p className="product-review-message" role="status">{formStatus}</p>}
+          <button type="submit" className="primary product-review-submit" disabled={isSubmitting}>
+            <LuSend aria-hidden="true" /> {isSubmitting ? "Submitting..." : "Submit Review"}
+          </button>
+        </form>
+      )}
+
+      <ImageLightbox
+        images={lightboxImage ? [lightboxImage] : []}
+        activeIndex={lightboxImage ? 0 : null}
+        title={lightboxImage?.alt || "Customer review photo"}
+        onClose={() => setLightboxImage(null)}
+      />
     </section>
   )
 }
@@ -438,36 +536,50 @@ function ProductDetails() {
   const navigate = useNavigate()
   const customImageInputRef = useRef(null)
   const whatsAppInputRef = useRef(null)
+  const purchaseBarRef = useRef(null)
   const addOnInputRefs = useRef({})
   const addOnImageInputRefs = useRef({})
   const addOnImagePreviewsRef = useRef({})
+  const touchStartXRef = useRef(null)
+  const pendingAuthActionRef = useRef(null)
   const whatsAppId = useId()
+  const customerNotesId = useId()
   const addOnFieldPrefix = useId()
   const customImageId = useId()
+  const variantRadioGroupName = useId()
   const [product, setProduct] = useState(null)
   const [relatedProducts, setRelatedProducts] = useState([])
+  const [reviewSummaries, setReviewSummaries] = useState({})
   const storeSettings = useStoreSettings()
   const [reviewStats, setReviewStats] = useState({ count: 0, average: 0 })
   const [quantity, setQuantity] = useState(1)
   const [selectedVariantId, setSelectedVariantId] = useState(null)
   const [selectedImageIndex, setSelectedImageIndex] = useState(0)
+  const [lightboxIndex, setLightboxIndex] = useState(null)
   const [loading, setLoading] = useState(true)
   const [productError, setProductError] = useState("")
   const [isAddingToCart, setIsAddingToCart] = useState(false)
   const [cartMessage, setCartMessage] = useState("")
   const [cartError, setCartError] = useState("")
+  const [addedToast, setAddedToast] = useState(null)
   const [invalidField, setInvalidField] = useState("")
   const [customImageFile, setCustomImageFile] = useState(null)
   const [customImagePreview, setCustomImagePreview] = useState("")
+  const [isDraggingMain, setIsDraggingMain] = useState(false)
+  const [draggingAddOnId, setDraggingAddOnId] = useState("")
   const [whatsAppNumber, setWhatsAppNumber] = useState("")
+  const [customerNotes, setCustomerNotes] = useState("")
   const [selectedAddOnIds, setSelectedAddOnIds] = useState([])
   const [addOnTexts, setAddOnTexts] = useState({})
   const [addOnImageFiles, setAddOnImageFiles] = useState({})
   const [addOnImagePreviews, setAddOnImagePreviews] = useState({})
   const [isWishlisted, setIsWishlisted] = useState(false)
   const [isTogglingWishlist, setIsTogglingWishlist] = useState(false)
+  const [shareFeedback, setShareFeedback] = useState("")
+  const [showStickyCta, setShowStickyCta] = useState(false)
   const [openAuth, setOpenAuth] = useState(false)
   const trackedViewProductIdRef = useRef(null)
+  const { wishlistIds, toggleProduct: toggleRelatedWishlist } = useWishlistIds()
 
   useEffect(() => {
     let isCurrent = true
@@ -541,6 +653,34 @@ function ProductDetails() {
   }, [])
 
   useEffect(() => {
+    if (!addedToast) return undefined
+    const timer = window.setTimeout(() => setAddedToast(null), 7000)
+    return () => window.clearTimeout(timer)
+  }, [addedToast])
+
+  useEffect(() => {
+    if (!shareFeedback) return undefined
+    const timer = window.setTimeout(() => setShareFeedback(""), 2500)
+    return () => window.clearTimeout(timer)
+  }, [shareFeedback])
+
+  useEffect(() => {
+    const target = purchaseBarRef.current
+    if (!target || typeof IntersectionObserver === "undefined") return undefined
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0]
+        setShowStickyCta(!entry.isIntersecting && entry.boundingClientRect.top < 0)
+      },
+      { threshold: 0.1 },
+    )
+
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [product?.id, loading])
+
+  useEffect(() => {
     const variants = product?.product_variants || []
     const activeVariants = variants.filter((variant) => variant.is_active !== false)
     const lowestPricedVariant = getLowestPricedVariant(activeVariants)
@@ -549,10 +689,12 @@ function ProductDetails() {
 
     setSelectedVariantId(draftVariantValid ? savedDraft.selectedVariantId : (lowestPricedVariant?.id || null))
     setSelectedImageIndex(0)
+    setLightboxIndex(null)
     setQuantity(Math.max(1, Number(savedDraft?.quantity) || 1))
     setCustomImageFile(null)
     setCustomImagePreview("")
     setWhatsAppNumber(savedDraft?.whatsAppNumber || "")
+    setCustomerNotes(savedDraft?.customerNotes || "")
     setSelectedAddOnIds(Array.isArray(savedDraft?.selectedAddOnIds) ? savedDraft.selectedAddOnIds : [])
     setAddOnTexts(savedDraft?.addOnTexts && typeof savedDraft.addOnTexts === "object" ? savedDraft.addOnTexts : {})
     revokePreviewUrls(addOnImagePreviewsRef.current)
@@ -560,6 +702,7 @@ function ProductDetails() {
     setAddOnImagePreviews({})
     setCartError("")
     setCartMessage("")
+    setAddedToast(null)
     setInvalidField("")
 
     if (product?.id && trackedViewProductIdRef.current !== product.id) {
@@ -618,7 +761,10 @@ function ProductDetails() {
 
     const fetchRelatedProducts = async () => {
       try {
-        const allProducts = await fetchActiveProducts()
+        const [allProducts, summaries] = await Promise.all([
+          fetchActiveProducts(),
+          fetchReviewSummaries().catch(() => ({})),
+        ])
         if (!isCurrent) return
 
         const currentCategories = new Set(
@@ -631,6 +777,7 @@ function ProductDetails() {
         const fallback = candidates.filter((item) => !sameCategory.includes(item))
 
         setRelatedProducts([...sameCategory, ...fallback].slice(0, 3))
+        setReviewSummaries(summaries || {})
       } catch (error) {
         if (isCurrent) {
           console.error("Related products error:", error)
@@ -647,29 +794,33 @@ function ProductDetails() {
 
   if (loading) {
     return (
-      <section className="product-details-section">
-        <div className="product-detail-skeleton">
-          <div className="product-skeleton-visual" />
-          <div className="product-skeleton-info">
-            <span className="sk-pill" />
-            <span className="sk-title" />
-            <span className="sk-price" />
-            <span className="sk-box" />
-            <span className="sk-btn" />
+      <main className="product-details-page">
+        <section className="product-details-section">
+          <div className="product-detail-skeleton">
+            <div className="product-skeleton-visual" />
+            <div className="product-skeleton-info">
+              <span className="sk-pill" />
+              <span className="sk-title" />
+              <span className="sk-price" />
+              <span className="sk-box" />
+              <span className="sk-btn" />
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </main>
     )
   }
 
   if (!product) {
     return (
-      <section className="product-details-section">
-        <NavLink to="/shop" className="product-back-link">
-          <LuArrowLeft /> Back to Shop
-        </NavLink>
-        <p className="product-status">{productError || "Product not found"}</p>
-      </section>
+      <main className="product-details-page">
+        <section className="product-details-section">
+          <NavLink to="/shop" className="product-back-link">
+            <LuArrowLeft aria-hidden="true" /> Back to Shop
+          </NavLink>
+          <p className="product-status">{productError || "Product not found"}</p>
+        </section>
+      </main>
     )
   }
 
@@ -687,10 +838,15 @@ function ProductDetails() {
   const addOnFeeTotal = selectedAddOns.reduce((sum, addon) => sum + addon.price, 0)
   const unitDisplayPrice = price + addOnFeeTotal
   const totalDisplayPrice = unitDisplayPrice * quantity
+  const remainingForFreeShipping = Math.max(0, FREE_STANDARD_SHIPPING_THRESHOLD - totalDisplayPrice)
   const formattedPrice = formatCartPrice(unitDisplayPrice)
   const formattedRegularPrice = formatCartPrice(regularPrice + addOnFeeTotal)
   const variantImages = parseListField(variant?.image_urls || variant?.image_url)
   const image = variantImages[selectedImageIndex] || variantImages[0] || PRODUCT_PLACEHOLDER_IMAGE
+  const lightboxImages = (variantImages.length > 0 ? variantImages : [image]).map((url, idx) => ({
+    src: url,
+    alt: `${product.name} photo ${idx + 1}`,
+  }))
   const categories = parseListField(product.categories || product.category)
   const descriptionHtml = sanitizeRichText(product.description)
   const isMadeJustForYou = isCustomProduct(product)
@@ -710,6 +866,17 @@ function ProductDetails() {
     ? Math.max(0, Math.min(100, Math.round((remainingMonthlySlots / monthlyLimit) * 100)))
     : (remainingMonthlySlots > 0 ? 100 : 0)
 
+  const saveDraft = () => {
+    writeProductDraft(product.id, {
+      selectedVariantId: variant?.id,
+      quantity,
+      whatsAppNumber,
+      customerNotes,
+      selectedAddOnIds,
+      addOnTexts,
+    })
+  }
+
   const handleToggleWishlist = async () => {
     if (!product?.id || isTogglingWishlist) return
 
@@ -721,13 +888,8 @@ function ProductDetails() {
       const userId = await getCurrentUserId()
 
       if (!userId) {
-        writeProductDraft(product.id, {
-          selectedVariantId: variant?.id,
-          quantity,
-          whatsAppNumber,
-          selectedAddOnIds,
-          addOnTexts,
-        })
+        saveDraft()
+        pendingAuthActionRef.current = "wishlist"
         setOpenAuth(true)
         return
       }
@@ -747,6 +909,29 @@ function ProductDetails() {
       setCartError(error.message || "We could not update your wishlist right now.")
     } finally {
       setIsTogglingWishlist(false)
+    }
+  }
+
+  const handleShare = async () => {
+    const shareUrl = window.location.href
+    try {
+      if (typeof navigator.share === "function") {
+        await navigator.share({
+          title: `${product.name} | Puchi Puchi`,
+          text: `Check out ${product.name} at Puchi Puchi`,
+          url: shareUrl,
+        })
+        return
+      }
+    } catch (error) {
+      if (error?.name === "AbortError") return
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      setShareFeedback("Link copied!")
+    } catch {
+      setShareFeedback("Copy URL from address bar")
     }
   }
 
@@ -781,6 +966,7 @@ function ProductDetails() {
     if (isMadeJustForYou && !customImageFile) {
       setInvalidField("customImage")
       setCartError("Please upload one reference image before adding this custom product to your cart.")
+      customImageInputRef.current?.parentElement?.scrollIntoView({ behavior: "smooth", block: "center" })
       customImageInputRef.current?.focus()
       return
     }
@@ -789,6 +975,7 @@ function ProductDetails() {
     if (isMadeJustForYou && (whatsAppDigits.length < 10 || whatsAppDigits.length > 15)) {
       setInvalidField("whatsApp")
       setCartError("Please enter a valid WhatsApp number so we can send your preview.")
+      whatsAppInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })
       whatsAppInputRef.current?.focus()
       return
     }
@@ -797,6 +984,7 @@ function ProductDetails() {
       if (addon.requires_text && !(addOnTexts[addon.id] || "").trim()) {
         setInvalidField(`addon:${addon.id}`)
         setCartError(`Please enter text for "${addon.label}".`)
+        addOnInputRefs.current[addon.id]?.scrollIntoView({ behavior: "smooth", block: "center" })
         addOnInputRefs.current[addon.id]?.focus()
         return
       }
@@ -815,16 +1003,60 @@ function ProductDetails() {
 
     try {
       const userId = await getCurrentUserId()
+      const addedQty = quantity
+      const addedTotal = totalDisplayPrice
+      const addedVariantName = variant.name || "Standard"
+      const normalizedNotes = customerNotes.trim().slice(0, CUSTOM_NOTES_MAX_LENGTH)
 
       if (!userId) {
-        writeProductDraft(product.id, {
-          selectedVariantId: variant.id,
-          quantity,
-          whatsAppNumber,
-          selectedAddOnIds,
-          addOnTexts,
+        const guestAddOns = selectedAddOns.map((addon) => ({
+          id: addon.id,
+          label: addon.label,
+          price: addon.price,
+          requires_image: addon.requires_image,
+          text: addon.requires_text
+            ? (addOnTexts[addon.id] || "").trim().slice(0, CUSTOM_BASE_TEXT_MAX_LENGTH)
+            : null,
+        }))
+
+        await addGuestCartItem({
+          product,
+          variant,
+          quantity: addedQty,
+          price,
+          customImageFile: isMadeJustForYou ? customImageFile : null,
+          whatsappNumber: isMadeJustForYou ? whatsAppNumber : "",
+          customerNotes: isMadeJustForYou ? normalizedNotes : "",
+          selectedAddOns: guestAddOns,
+          addOnImageFiles,
+          maxOrderQuantity,
         })
-        setOpenAuth(true)
+
+        clearProductDraft(product.id)
+        trackAddToCart({
+          product,
+          variant,
+          pricePaise: unitDisplayPrice,
+          quantity: addedQty,
+        })
+        setCartMessage("Added to cart.")
+        setAddedToast({
+          name: product.name,
+          variantName: addedVariantName,
+          quantity: addedQty,
+          totalPaise: addedTotal,
+        })
+        setQuantity(1)
+        setCustomImageFile(null)
+        setCustomImagePreview("")
+        setWhatsAppNumber("")
+        setCustomerNotes("")
+        setSelectedAddOnIds([])
+        setAddOnTexts({})
+        revokePreviewUrls(addOnImagePreviewsRef.current)
+        setAddOnImageFiles({})
+        setAddOnImagePreviews({})
+        setInvalidField("")
         return
       }
 
@@ -864,10 +1096,11 @@ function ProductDetails() {
         userId,
         productId: product.id,
         variantId: variant.id,
-        quantity,
+        quantity: addedQty,
         price,
         customImageUrl: uploadedCustomImage?.publicUrl || null,
         whatsappNumber: isMadeJustForYou ? whatsAppNumber : "",
+        customerNotes: isMadeJustForYou ? normalizedNotes : "",
         selectedAddOns: preparedAddOns,
       })
 
@@ -876,13 +1109,20 @@ function ProductDetails() {
         product,
         variant,
         pricePaise: unitDisplayPrice,
-        quantity,
+        quantity: addedQty,
       })
       setCartMessage("Added to cart.")
+      setAddedToast({
+        name: product.name,
+        variantName: addedVariantName,
+        quantity: addedQty,
+        totalPaise: addedTotal,
+      })
       setQuantity(1)
       setCustomImageFile(null)
       setCustomImagePreview("")
       setWhatsAppNumber("")
+      setCustomerNotes("")
       setSelectedAddOnIds([])
       setAddOnTexts({})
       revokePreviewUrls(addOnImagePreviewsRef.current)
@@ -927,8 +1167,7 @@ function ProductDetails() {
     }))
   }
 
-  const handleAddOnImageChange = (addonId, event) => {
-    const file = event.target.files?.[0]
+  const applyAddOnImageFile = (addonId, file, inputEl = null) => {
     setCartMessage("")
     setCartError("")
     if (invalidField === `addon-image:${addonId}`) setInvalidField("")
@@ -943,7 +1182,7 @@ function ProductDetails() {
       clearAddOnImage(addonId)
       setInvalidField(`addon-image:${addonId}`)
       setCartError(validationError)
-      event.target.value = ""
+      if (inputEl) inputEl.value = ""
       return
     }
 
@@ -953,6 +1192,10 @@ function ProductDetails() {
     const nextUrl = URL.createObjectURL(file)
     setAddOnImageFiles((current) => ({ ...current, [addonId]: file }))
     setAddOnImagePreviews((current) => ({ ...current, [addonId]: nextUrl }))
+  }
+
+  const handleAddOnImageChange = (addonId, event) => {
+    applyAddOnImageFile(addonId, event.target.files?.[0], event.target)
   }
 
   const clearAddOnImage = (addonId) => {
@@ -984,8 +1227,7 @@ function ProductDetails() {
     setWhatsAppNumber(event.target.value.slice(0, 32))
   }
 
-  const handleCustomImageChange = (event) => {
-    const file = event.target.files?.[0]
+  const applyCustomImageFile = (file, inputEl = null) => {
     setCartMessage("")
     setCartError("")
     if (invalidField === "customImage") setInvalidField("")
@@ -1002,7 +1244,7 @@ function ProductDetails() {
       setCustomImagePreview("")
       setInvalidField("customImage")
       setCartError(validationError)
-      event.target.value = ""
+      if (inputEl) inputEl.value = ""
       return
     }
 
@@ -1012,6 +1254,10 @@ function ProductDetails() {
 
     setCustomImageFile(file)
     setCustomImagePreview(URL.createObjectURL(file))
+  }
+
+  const handleCustomImageChange = (event) => {
+    applyCustomImageFile(event.target.files?.[0], event.target)
   }
 
   const clearCustomImage = () => {
@@ -1027,6 +1273,32 @@ function ProductDetails() {
     }
   }
 
+  const showPrevImage = () => {
+    if (variantImages.length <= 1) return
+    setSelectedImageIndex((current) => (current - 1 + variantImages.length) % variantImages.length)
+  }
+
+  const showNextImage = () => {
+    if (variantImages.length <= 1) return
+    setSelectedImageIndex((current) => (current + 1) % variantImages.length)
+  }
+
+  const handleStageTouchStart = (event) => {
+    touchStartXRef.current = event.changedTouches?.[0]?.clientX ?? null
+  }
+
+  const handleStageTouchEnd = (event) => {
+    const startX = touchStartXRef.current
+    touchStartXRef.current = null
+    if (startX === null || variantImages.length <= 1) return
+    const endX = event.changedTouches?.[0]?.clientX ?? startX
+    const delta = endX - startX
+    if (Math.abs(delta) > 45) {
+      if (delta < 0) showNextImage()
+      else showPrevImage()
+    }
+  }
+
   const heroBadges = [
     isMadeJustForYou ? { label: "Made on Order", tone: "custom" } : null,
     product.is_best_seller ? { label: "Best Seller", tone: "accent" } : null,
@@ -1035,7 +1307,7 @@ function ProductDetails() {
   ].filter(Boolean)
 
   return (
-    <main className="product-details-page">
+    <main className={`product-details-page${showStickyCta ? " has-sticky-cta" : ""}`}>
       <section className="product-details-section">
         <nav className="product-breadcrumb-bar" aria-label="Breadcrumb">
           <NavLink to="/shop" className="product-back-link">
@@ -1058,8 +1330,28 @@ function ProductDetails() {
         <div className="product-detail-grid">
           <div className="product-visual-column">
             <div className="product-visual-card">
-              <div className="product-visual-stage">
-                <img src={image} alt={product.name} className="product-detail-image" />
+              <div
+                className="product-visual-stage"
+                onTouchStart={handleStageTouchStart}
+                onTouchEnd={handleStageTouchEnd}
+              >
+                <button
+                  type="button"
+                  className="product-image-zoom-trigger"
+                  onClick={() => setLightboxIndex(selectedImageIndex)}
+                  aria-label={`Open larger photo of ${product.name}`}
+                >
+                  <img
+                    src={image}
+                    alt={product.name}
+                    className="product-detail-image"
+                    fetchPriority="high"
+                    decoding="async"
+                  />
+                  <span className="product-zoom-chip" aria-hidden="true">
+                    <LuZoomIn />
+                  </span>
+                </button>
 
                 {heroBadges.length > 0 && (
                   <div className="product-visual-badges">
@@ -1072,9 +1364,27 @@ function ProductDetails() {
                 )}
 
                 {variantImages.length > 1 && (
-                  <span className="product-image-counter">
-                    {selectedImageIndex + 1} / {variantImages.length}
-                  </span>
+                  <>
+                    <button
+                      type="button"
+                      className="product-stage-nav prev"
+                      aria-label="Previous product image"
+                      onClick={showPrevImage}
+                    >
+                      <LuChevronLeft aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="product-stage-nav next"
+                      aria-label="Next product image"
+                      onClick={showNextImage}
+                    >
+                      <LuChevronRight aria-hidden="true" />
+                    </button>
+                    <span className="product-image-counter">
+                      {selectedImageIndex + 1} / {variantImages.length}
+                    </span>
+                  </>
                 )}
               </div>
 
@@ -1120,8 +1430,13 @@ function ProductDetails() {
                   <div className="product-highlight-item">
                     <LuShieldCheck aria-hidden="true" />
                     <div>
-                      <strong>Transit Guarantee</strong>
-                      <span>100% free damage replacement</span>
+                      <strong>Safe Packaging</strong>
+                      <span>
+                        Armor Guarantee (+{formatCartPrice(INSURANCE_AMOUNT)}) at checkout ·{" "}
+                        <NavLink to="/faq#returns" className="product-highlight-link">
+                          T&amp;Cs
+                        </NavLink>
+                      </span>
                     </div>
                   </div>
                 </>
@@ -1144,8 +1459,13 @@ function ProductDetails() {
                   <div className="product-highlight-item">
                     <LuShieldCheck aria-hidden="true" />
                     <div>
-                      <strong>Transit Guarantee</strong>
-                      <span>100% free damage replacement</span>
+                      <strong>Safe Packaging</strong>
+                      <span>
+                        Armor Guarantee (+{formatCartPrice(INSURANCE_AMOUNT)}) at checkout ·{" "}
+                        <NavLink to="/faq#returns" className="product-highlight-link">
+                          T&amp;Cs
+                        </NavLink>
+                      </span>
                     </div>
                   </div>
                 </>
@@ -1198,6 +1518,14 @@ function ProductDetails() {
                     )).join("")}
                   </small>
                 )}
+                <p className={`product-shipping-cue${remainingForFreeShipping === 0 ? " is-free" : ""}`}>
+                  <LuTruck aria-hidden="true" />
+                  <span>
+                    {remainingForFreeShipping === 0
+                      ? `Qualifies for free Standard Delivery (${SHIPPING_OPTIONS.standard.subtitle})`
+                      : `Add ${formatCartPrice(remainingForFreeShipping)} more for free Standard Delivery (${formatCartPrice(SHIPPING_OPTIONS.standard.price)} under ${formatCartPrice(FREE_STANDARD_SHIPPING_THRESHOLD)})`}
+                  </span>
+                </p>
               </div>
             </div>
 
@@ -1256,7 +1584,7 @@ function ProductDetails() {
                       <div>
                         <strong>Current dispatch time: {formatWorkingDaysLabel(dispatchWorkingDays)}</strong>
                         <p>
-                          Handcrafted after you approve your WhatsApp preview. Priority 48-hour queue is available at checkout.
+                          Handcrafted after you approve your WhatsApp preview. Priority 48-hour queue (+50% surcharge) is available at checkout.
                         </p>
                       </div>
                     </div>
@@ -1277,43 +1605,64 @@ function ProductDetails() {
             )}
 
             {variants.length > 1 && (
-              <div className="variant-picker">
-                <div className="variant-picker-heading">
+              <fieldset className="variant-picker">
+                <legend className="variant-picker-heading">
                   <span>Choose Size / Edition</span>
                   <small>{variants.length} options</small>
-                </div>
+                </legend>
 
-                <div className="variant-options" role="listbox" aria-label="Product variants">
+                <div className="variant-options">
                   {variants.map((item) => {
                     const itemPrice = getVariantDisplayPrice(item) ?? 0
+                    const itemRegular = Number(item.price || 0)
+                    const itemDiscountPct = getVariantDiscountPercent(item)
+                    const itemThumb = parseListField(item.image_urls || item.image_url)[0]
                     const isSelected = item.id === variant?.id
-                    const itemOutOfStock = !isMadeJustForYou && Number(item.stock ?? 0) <= 0
+                    const itemStock = Number(item.stock ?? 0)
+                    const itemOutOfStock = !isMadeJustForYou && itemStock <= 0
+                    const itemLowStock = !isMadeJustForYou && itemStock > 0 && itemStock <= 3
 
                     return (
-                      <button
+                      <label
                         key={item.id}
-                        type="button"
                         className={`variant-option${isSelected ? " selected" : ""}${itemOutOfStock ? " is-out" : ""}`}
-                        onClick={() => {
-                          setSelectedVariantId(item.id)
-                          setSelectedImageIndex(0)
-                          setQuantity(1)
-                          setCartMessage("")
-                          setCartError("")
-                        }}
-                        role="option"
-                        aria-selected={isSelected}
                       >
+                        <input
+                          type="radio"
+                          name={variantRadioGroupName}
+                          value={item.id}
+                          checked={isSelected}
+                          onChange={() => {
+                            setSelectedVariantId(item.id)
+                            setSelectedImageIndex(0)
+                            setQuantity(1)
+                            setCartMessage("")
+                            setCartError("")
+                          }}
+                          className="visually-hidden"
+                        />
+                        {itemThumb && (
+                          <img src={itemThumb} alt="" className="variant-option-thumb" loading="lazy" decoding="async" />
+                        )}
                         <div className="variant-option-text">
                           <span>{item.name || "Standard"}</span>
-                          {itemOutOfStock && <small>Out of stock</small>}
+                          {itemOutOfStock && <small className="tone-out">Out of stock</small>}
+                          {itemLowStock && <small className="tone-low">Only {itemStock} left</small>}
+                          {itemDiscountPct > 0 && itemRegular > itemPrice && (
+                            <small className="tone-save">Save {itemDiscountPct}%</small>
+                          )}
                         </div>
-                        <strong>{`\u20b9${(itemPrice / 100).toLocaleString("en-IN")}`}</strong>
-                      </button>
+                        <div className="variant-option-price">
+                          <strong>{`\u20b9${(itemPrice / 100).toLocaleString("en-IN")}`}</strong>
+                          {itemDiscountPct > 0 && itemRegular > itemPrice && (
+                            <s>{`\u20b9${(itemRegular / 100).toLocaleString("en-IN")}`}</s>
+                          )}
+                        </div>
+                      </label>
                     )
                   })}
                 </div>
-              </div>
+              </fieldset>
             )}
 
             {(isMadeJustForYou || hasNameOptions) && (
@@ -1331,17 +1680,27 @@ function ProductDetails() {
                           <span>{((customImageFile?.size || 0) / (1024 * 1024)).toFixed(2)} MB</span>
                         </div>
                         <button type="button" onClick={clearCustomImage} aria-label="Remove uploaded image">
-                          <LuX />
+                          <LuX aria-hidden="true" />
                         </button>
                       </div>
                     ) : (
                       <label
-                        className={`custom-upload-dropzone ${invalidField === "customImage" ? "is-invalid" : ""}`}
+                        className={`custom-upload-dropzone${invalidField === "customImage" ? " is-invalid" : ""}${isDraggingMain ? " is-dragging" : ""}`}
                         htmlFor={customImageId}
+                        onDragOver={(event) => {
+                          event.preventDefault()
+                          if (!isDraggingMain) setIsDraggingMain(true)
+                        }}
+                        onDragLeave={() => setIsDraggingMain(false)}
+                        onDrop={(event) => {
+                          event.preventDefault()
+                          setIsDraggingMain(false)
+                          applyCustomImageFile(event.dataTransfer?.files?.[0], customImageInputRef.current)
+                        }}
                       >
                         <LuImagePlus aria-hidden="true" />
-                        <span>Upload Reference Photo</span>
-                        <small>PNG, JPG, WEBP, or HEIC up to 15MB</small>
+                        <span>{isDraggingMain ? "Drop photo here" : "Click or drag & drop reference photo"}</span>
+                        <small>PNG, JPG, WEBP, GIF, or HEIC up to 15MB</small>
                       </label>
                     )}
 
@@ -1352,8 +1711,20 @@ function ProductDetails() {
                       type="file"
                       accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif"
                       aria-invalid={invalidField === "customImage"}
+                      aria-describedby={invalidField === "customImage" ? `${customImageId}-error` : `${customImageId}-tips`}
                       onChange={handleCustomImageChange}
                     />
+
+                    {invalidField === "customImage" && cartError && (
+                      <p id={`${customImageId}-error`} className="field-inline-error" role="alert">
+                        {cartError}
+                      </p>
+                    )}
+
+                    <ul id={`${customImageId}-tips`} className="custom-photo-tips">
+                      <li><strong>Best results:</strong> Bright lighting, front-facing pose, full outfit visible</li>
+                      <li><strong>Avoid:</strong> Heavy filters, blur, or cropped heads/accessories</li>
+                    </ul>
 
                     <label className="custom-base-text custom-whatsapp-number" htmlFor={whatsAppId}>
                       <span>WhatsApp number for preview <em aria-hidden="true">*</em></span>
@@ -1369,10 +1740,32 @@ function ProductDetails() {
                         maxLength={32}
                         aria-invalid={invalidField === "whatsApp"}
                         aria-required="true"
-                        aria-describedby={`${whatsAppId}-help`}
+                        aria-describedby={invalidField === "whatsApp" ? `${whatsAppId}-error` : `${whatsAppId}-help`}
                         required
                       />
-                      <small id={`${whatsAppId}-help`}>We’ll send your digital preview here before printing.</small>
+                      {invalidField === "whatsApp" && cartError ? (
+                        <span id={`${whatsAppId}-error`} className="field-inline-error" role="alert">
+                          {cartError}
+                        </span>
+                      ) : (
+                        <small id={`${whatsAppId}-help`}>We’ll send your digital preview here before printing.</small>
+                      )}
+                    </label>
+
+                    <label className="custom-base-text custom-notes-field" htmlFor={customerNotesId}>
+                      <span>Special notes / pose &amp; outfit details <small className="custom-optional-label">(optional)</small></span>
+                      <textarea
+                        id={customerNotesId}
+                        value={customerNotes}
+                        onChange={(event) => setCustomerNotes(event.target.value.slice(0, CUSTOM_NOTES_MAX_LENGTH))}
+                        placeholder="e.g. Wearing glasses, waving pose, red kurta, or extra details..."
+                        maxLength={CUSTOM_NOTES_MAX_LENGTH}
+                        rows={3}
+                        aria-describedby={`${customerNotesId}-count`}
+                      />
+                      <small id={`${customerNotesId}-count`}>
+                        {customerNotes.length}/{CUSTOM_NOTES_MAX_LENGTH} characters
+                      </small>
                     </label>
                   </fieldset>
                 )}
@@ -1392,6 +1785,7 @@ function ProductDetails() {
                       const hasDetails = addon.requires_text || addon.requires_image
                       const isInvalid = invalidField === `addon:${addon.id}`
                       const isImageInvalid = invalidField === `addon-image:${addon.id}`
+                      const isDraggingThis = draggingAddOnId === addon.id
 
                       return (
                         <div className={`custom-addon-group ${isSelected ? "selected" : ""}`} key={addon.id}>
@@ -1404,6 +1798,15 @@ function ProductDetails() {
                               aria-controls={hasDetails && isSelected ? detailsId : undefined}
                             />
                             <span className="custom-base-option-content">
+                              {addon.preview_image_url && (
+                                <img
+                                  src={addon.preview_image_url}
+                                  alt=""
+                                  className="custom-addon-preview-thumb"
+                                  loading="lazy"
+                                  decoding="async"
+                                />
+                              )}
                               <span className="custom-base-option-copy">
                                 <strong>{addon.label}</strong>
                                 {addon.description && (
@@ -1430,12 +1833,18 @@ function ProductDetails() {
                                     maxLength={CUSTOM_BASE_TEXT_MAX_LENGTH}
                                     placeholder={addon.text_placeholder || "Name or short message"}
                                     aria-invalid={isInvalid}
-                                    aria-describedby={`${inputId}-count`}
+                                    aria-describedby={isInvalid ? `${inputId}-error` : `${inputId}-count`}
                                     aria-required="true"
                                   />
-                                  <small id={`${inputId}-count`}>
-                                    {textValue.length}/{CUSTOM_BASE_TEXT_MAX_LENGTH} characters
-                                  </small>
+                                  {isInvalid && cartError ? (
+                                    <span id={`${inputId}-error`} className="field-inline-error" role="alert">
+                                      {cartError}
+                                    </span>
+                                  ) : (
+                                    <small id={`${inputId}-count`}>
+                                      {textValue.length}/{CUSTOM_BASE_TEXT_MAX_LENGTH} characters
+                                    </small>
+                                  )}
                                 </label>
                               )}
 
@@ -1462,11 +1871,25 @@ function ProductDetails() {
                                     </div>
                                   ) : (
                                     <label
-                                      className={`custom-upload-dropzone custom-addon-dropzone ${isImageInvalid ? "is-invalid" : ""}`}
+                                      className={`custom-upload-dropzone custom-addon-dropzone${isImageInvalid ? " is-invalid" : ""}${isDraggingThis ? " is-dragging" : ""}`}
                                       htmlFor={imageInputId}
+                                      onDragOver={(event) => {
+                                        event.preventDefault()
+                                        if (draggingAddOnId !== addon.id) setDraggingAddOnId(addon.id)
+                                      }}
+                                      onDragLeave={() => setDraggingAddOnId("")}
+                                      onDrop={(event) => {
+                                        event.preventDefault()
+                                        setDraggingAddOnId("")
+                                        applyAddOnImageFile(
+                                          addon.id,
+                                          event.dataTransfer?.files?.[0],
+                                          addOnImageInputRefs.current[addon.id],
+                                        )
+                                      }}
                                     >
                                       <LuImagePlus aria-hidden="true" />
-                                      <span>{addon.image_label || "Upload Photo"}</span>
+                                      <span>{isDraggingThis ? "Drop photo here" : (addon.image_label || "Click or drag & drop photo")}</span>
                                       <small id={`${imageInputId}-help`}>
                                         {addon.image_placeholder || "PNG, JPG, WEBP, or HEIC up to 15MB"}
                                       </small>
@@ -1483,9 +1906,15 @@ function ProductDetails() {
                                     accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif"
                                     aria-invalid={isImageInvalid}
                                     aria-required="true"
-                                    aria-describedby={imagePreview ? undefined : `${imageInputId}-help`}
+                                    aria-describedby={isImageInvalid ? `${imageInputId}-error` : (imagePreview ? undefined : `${imageInputId}-help`)}
                                     onChange={(event) => handleAddOnImageChange(addon.id, event)}
                                   />
+
+                                  {isImageInvalid && cartError && (
+                                    <p id={`${imageInputId}-error`} className="field-inline-error" role="alert">
+                                      {cartError}
+                                    </p>
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -1498,7 +1927,7 @@ function ProductDetails() {
               </div>
             )}
 
-            <div className="product-purchase-bar">
+            <div className="product-purchase-bar" ref={purchaseBarRef}>
               <div className="quantity-row">
                 <span>Quantity</span>
                 <div className="quantity-stepper" role="group" aria-label="Quantity selector">
@@ -1508,7 +1937,7 @@ function ProductDetails() {
                     onClick={() => setQuantity((current) => Math.max(1, current - 1))}
                     disabled={!isAvailable || quantity <= 1}
                   >
-                    <LuMinus />
+                    <LuMinus aria-hidden="true" />
                   </button>
                   <strong>{quantity}</strong>
                   <button
@@ -1517,7 +1946,7 @@ function ProductDetails() {
                     onClick={() => setQuantity((current) => Math.min(Math.max(1, maxOrderQuantity), current + 1))}
                     disabled={!isAvailable || quantity >= maxOrderQuantity}
                   >
-                    <LuPlus />
+                    <LuPlus aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -1544,13 +1973,26 @@ function ProductDetails() {
                   className={`wishlist-button${isWishlisted ? " active" : ""}`}
                   type="button"
                   aria-label={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
+                  title={isWishlisted ? "Remove from wishlist" : "Save to wishlist"}
                   aria-pressed={isWishlisted}
                   onClick={handleToggleWishlist}
                   disabled={isTogglingWishlist}
                 >
                   <LuHeart aria-hidden="true" />
                 </button>
+                <button
+                  className="share-button"
+                  type="button"
+                  aria-label="Share product link"
+                  title="Share product"
+                  onClick={handleShare}
+                >
+                  <LuShare2 aria-hidden="true" />
+                </button>
               </div>
+              {shareFeedback && (
+                <small className="product-share-feedback" role="status">{shareFeedback}</small>
+              )}
             </div>
 
             {(cartMessage || cartError) && (
@@ -1563,6 +2005,11 @@ function ProductDetails() {
                 {cartMessage === "Added to cart." && !cartError && (
                   <NavLink to="/cart" className="cart-feedback-link">
                     View Cart
+                  </NavLink>
+                )}
+                {cartMessage === "Saved to your wishlist." && !cartError && (
+                  <NavLink to="/profile?tab=wishlist" className="cart-feedback-link">
+                    View Wishlist
                   </NavLink>
                 )}
               </div>
@@ -1579,6 +2026,55 @@ function ProductDetails() {
                 <p className="product-description">Handcrafted with love in our tiny resin studio.</p>
               )}
             </div>
+
+            <div className="product-info-accordions" aria-label="Specifications, shipping, and policy details">
+              <details className="product-accordion">
+                <summary>
+                  <span>Size, Material &amp; Care</span>
+                  <LuChevronDown aria-hidden="true" />
+                </summary>
+                <div className="product-accordion-body">
+                  <p>
+                    Crafted from premium resin with a UV-resistant clear coat to keep hand-painted colors vibrant. Most standard figurines measure 8–12 cm tall — check the description above for exact dimensions on keychains, minis, and special editions. Clean gently with a soft, damp cloth and avoid harsh soaps or detergents.
+                  </p>
+                </div>
+              </details>
+
+              <details className="product-accordion">
+                <summary>
+                  <span>Shipping &amp; Delivery</span>
+                  <LuChevronDown aria-hidden="true" />
+                </summary>
+                <div className="product-accordion-body">
+                  <p>
+                    {isMadeJustForYou
+                      ? `Standard crafting & dispatch takes ${formatWorkingDaysLabel(dispatchWorkingDays)} after you approve your WhatsApp preview. Need it faster? Priority 48-hour crafting queue (+50% surcharge) is available at checkout.`
+                      : "Ready-to-ship figurines are packed and dispatched quickly from our Kollam studio."}
+                  </p>
+                  <p>
+                    Standard Delivery ({SHIPPING_OPTIONS.standard.subtitle}): {formatCartPrice(SHIPPING_OPTIONS.standard.price)}, or <strong>free on orders of {formatCartPrice(FREE_STANDARD_SHIPPING_THRESHOLD)}+</strong>. Priority Delivery ({SHIPPING_OPTIONS.priority.subtitle}): {formatCartPrice(SHIPPING_OPTIONS.priority.price)}. Worldwide shipping takes 7–14 business days.
+                  </p>
+                </div>
+              </details>
+
+              <details className="product-accordion">
+                <summary>
+                  <span>Cancellations, Returns &amp; Armor Guarantee</span>
+                  <LuChevronDown aria-hidden="true" />
+                </summary>
+                <div className="product-accordion-body">
+                  <p>
+                    <strong>Cancellations (custom orders):</strong> Free within 2 hours, 20% fee in modelling phase, 70% in printing phase, and non-refundable once painting begins.
+                  </p>
+                  <p>
+                    <strong>Returns:</strong> Non-custom items can be returned unused within 3 days of delivery. Custom minis are made uniquely for you and are non-returnable.
+                  </p>
+                  <p>
+                    <strong>Optional Puchi Armor Guarantee (+{formatCartPrice(INSURANCE_AMOUNT)}):</strong> Double-box + expanding foam packing and free no-return replacement for transit damage (unboxing video required within 24 hours). <NavLink to="/faq#returns" className="product-highlight-link">Full policy</NavLink>.
+                  </p>
+                </div>
+              </details>
+            </div>
           </div>
         </div>
 
@@ -1587,7 +2083,10 @@ function ProductDetails() {
           productId={product.id}
           productName={product.name}
           onStatsChange={setReviewStats}
-          onOpenAuth={() => setOpenAuth(true)}
+          onOpenAuth={() => {
+            pendingAuthActionRef.current = null
+            setOpenAuth(true)
+          }}
         />
 
         {relatedProducts.length > 0 && (
@@ -1598,6 +2097,10 @@ function ProductDetails() {
                 <ProductCard
                   key={item.id}
                   product={item}
+                  ratingSummary={reviewSummaries[item.id] || null}
+                  customAvailability={storeSettings}
+                  isWishlisted={wishlistIds.has(item.id)}
+                  onToggleWishlist={toggleRelatedWishlist}
                   onClick={(selectedProduct) => navigate(`/product/${selectedProduct.slug || selectedProduct.id}`)}
                 />
               ))}
@@ -1606,12 +2109,81 @@ function ProductDetails() {
         )}
       </section>
 
+      {showStickyCta && (
+        <div className="product-sticky-cta" role="region" aria-label="Quick add to cart">
+          <div className="product-sticky-cta-info">
+            <small>{variant?.name || product.name}</small>
+            <strong>{formatCartPrice(totalDisplayPrice)}</strong>
+          </div>
+          <button
+            type="button"
+            className="primary"
+            onClick={handleAddToCart}
+            disabled={!canAddToCart}
+          >
+            <LuShoppingBag aria-hidden="true" />
+            <span>
+              {isAddingToCart
+                ? "Adding..."
+                : !isAvailable
+                  ? isMadeJustForYou
+                    ? "Slots Full"
+                    : "Out of Stock"
+                  : "Add to Cart"}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {addedToast && (
+        <div className="product-added-toast" role="status" aria-live="polite">
+          <div className="product-added-toast-icon" aria-hidden="true">
+            <LuCheck />
+          </div>
+          <div className="product-added-toast-copy">
+            <strong>Added to cart</strong>
+            <span>
+              {addedToast.quantity}× {addedToast.name} ({addedToast.variantName}) · {formatCartPrice(addedToast.totalPaise)}
+            </span>
+          </div>
+          <div className="product-added-toast-actions">
+            <NavLink to="/cart" className="product-toast-primary-link">
+              View Cart
+            </NavLink>
+            <button
+              type="button"
+              className="product-toast-close"
+              aria-label="Continue shopping"
+              onClick={() => setAddedToast(null)}
+            >
+              <LuX aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <ImageLightbox
+        images={lightboxImages}
+        activeIndex={lightboxIndex}
+        title={product.name}
+        onClose={() => setLightboxIndex(null)}
+        onChangeIndex={setLightboxIndex}
+      />
+
       {openAuth && (
         <Suspense fallback={null}>
-          <AuthModal isOpen={openAuth} onClose={() => setOpenAuth(false)}>
+          <AuthModal
+            isOpen={openAuth}
+            onClose={() => {
+              pendingAuthActionRef.current = null
+              setOpenAuth(false)
+            }}
+          >
             <AuthForm
               initialMode="login"
               onAuthSuccess={async () => {
+                const pendingAction = pendingAuthActionRef.current
+                pendingAuthActionRef.current = null
                 setOpenAuth(false)
                 if (product?.id) {
                   const userId = await getCurrentUserId()
@@ -1619,6 +2191,9 @@ function ProductDetails() {
                     const wishlisted = await isProductWishlisted({ userId, productId: product.id }).catch(() => false)
                     setIsWishlisted(wishlisted)
                   }
+                }
+                if (pendingAction === "wishlist") {
+                  handleToggleWishlist()
                 }
               }}
             />
