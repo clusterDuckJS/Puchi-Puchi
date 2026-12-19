@@ -2,7 +2,7 @@ import { Component, Suspense, useEffect, useRef, useState } from 'react';
 import Header from './Components/Header/Header'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import Footer from './Components/Footer/Footer';
-import { lazyWithRetry } from './utils/lazyWithRetry';
+import { isChunkLoadError, lazyWithRetry } from './utils/lazyWithRetry';
 import { useStoreSettings } from './utils/storeSettings';
 import { trackPageView } from './utils/analytics';
 import { supabase } from './utils/supabase';
@@ -10,16 +10,16 @@ import { supabase } from './utils/supabase';
 class RouteErrorBoundary extends Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false, prevResetKey: props.resetKey };
+    this.state = { hasError: false, error: null, prevResetKey: props.resetKey };
   }
 
-  static getDerivedStateFromError() {
-    return { hasError: true };
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
   }
 
   static getDerivedStateFromProps(props, state) {
     if (props.resetKey !== state.prevResetKey) {
-      return { hasError: false, prevResetKey: props.resetKey };
+      return { hasError: false, error: null, prevResetKey: props.resetKey };
     }
     return null;
   }
@@ -30,10 +30,23 @@ class RouteErrorBoundary extends Component {
 
   render() {
     if (this.state.hasError) {
+      const chunkError = isChunkLoadError(this.state.error);
+      const isAdminPath = typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
+      const errorDetail = isAdminPath && !chunkError && this.state.error?.message
+        ? String(this.state.error.message)
+        : '';
+
       return (
         <main className="route-loading">
-          <div style={{ display: 'grid', gap: '0.85rem', justifyItems: 'center', textAlign: 'center' }}>
-            <p>A newer version of Puchi Puchi was deployed or this page hit an unexpected error.</p>
+          <div style={{ display: 'grid', gap: '0.85rem', justifyItems: 'center', textAlign: 'center', maxWidth: '32rem' }}>
+            <p>
+              {chunkError
+                ? 'A newer version of Puchi Puchi was deployed. Reload to load the latest version.'
+                : 'This page hit an unexpected error.'}
+            </p>
+            {errorDetail && (
+              <small style={{ color: '#8d6b75', wordBreak: 'break-word' }}>{errorDetail}</small>
+            )}
             <button type="button" className="primary sm" onClick={() => window.location.reload()}>
               Reload page
             </button>

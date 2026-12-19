@@ -64,6 +64,8 @@ const DEVICE_ICONS = {
   tablet: LuTablet,
 };
 
+const formatCount = (value) => (Number(value) || 0).toLocaleString();
+
 function CopyCommandButton({ text, label = "Copy" }) {
   const [copied, setCopied] = useState(false);
 
@@ -231,30 +233,30 @@ function AnalyticsPage() {
   }, [gaReport]);
 
   const totalDeviceSessions = useMemo(() => (
-    Math.max(1, (gaReport?.devices || []).reduce((sum, item) => sum + item.sessions, 0))
+    Math.max(1, (gaReport?.devices || []).reduce((sum, item) => sum + (Number(item?.sessions) || 0), 0))
   ), [gaReport?.devices]);
 
   const gaKpis = useMemo(() => {
     if (!isGaConnected) return [];
-    const s = gaReport.summary;
+    const s = gaReport.summary || {};
     const p = gaReport.previousSummary || {};
 
     return [
       {
         label: "Active Users",
-        value: s.activeUsers.toLocaleString(),
+        value: formatCount(s.activeUsers),
         delta: calculateDeltaPercent(s.activeUsers, p.activeUsers),
-        detail: `${s.newUsers.toLocaleString()} new visitors`,
+        detail: `${formatCount(s.newUsers)} new visitors`,
       },
       {
         label: "Sessions",
-        value: s.sessions.toLocaleString(),
+        value: formatCount(s.sessions),
         delta: calculateDeltaPercent(s.sessions, p.sessions),
-        detail: `${(s.pageViews / Math.max(1, s.sessions)).toFixed(1)} pages / session`,
+        detail: `${((Number(s.pageViews) || 0) / Math.max(1, Number(s.sessions) || 0)).toFixed(1)} pages / session`,
       },
       {
         label: "Page Views",
-        value: s.pageViews.toLocaleString(),
+        value: formatCount(s.pageViews),
         delta: calculateDeltaPercent(s.pageViews, p.pageViews),
         detail: "Public storefront views",
       },
@@ -272,9 +274,9 @@ function AnalyticsPage() {
       },
       {
         label: "GA4 Purchases",
-        value: s.purchases.toLocaleString(),
+        value: formatCount(s.purchases),
         delta: calculateDeltaPercent(s.purchases, p.purchases),
-        detail: s.purchaseRevenue > 0 ? `${currency.format(s.purchaseRevenue)} tracked` : "Tracked via PaymentStatus",
+        detail: Number(s.purchaseRevenue) > 0 ? `${currency.format(Number(s.purchaseRevenue))} tracked` : "Tracked via PaymentStatus",
       },
     ];
   }, [gaReport, isGaConnected]);
@@ -462,10 +464,10 @@ function AnalyticsPage() {
                           <tr key={`${row.channel}-${row.sourceMedium}-${idx}`}>
                             <td><strong>{row.channel}</strong></td>
                             <td>{row.sourceMedium}</td>
-                            <td>{row.sessions.toLocaleString()}</td>
-                            <td>{row.users.toLocaleString()}</td>
+                            <td>{formatCount(row.sessions)}</td>
+                            <td>{formatCount(row.users)}</td>
                             <td>{formatPercent(row.engagementRate, 1)}</td>
-                            <td>{row.purchases.toLocaleString()}</td>
+                            <td>{formatCount(row.purchases)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -578,11 +580,11 @@ function AnalyticsPage() {
                           <div>
                             <strong>{index + 1}. {step.label}</strong>
                             <small>
-                              {step.users.toLocaleString()} users
+                              {formatCount(step.users)} users
                               {step.stepRate !== null ? ` · ${step.stepRate}% from previous` : ""}
                             </small>
                           </div>
-                          <span className="admin-funnel-count">{step.count.toLocaleString()}</span>
+                          <span className="admin-funnel-count">{formatCount(step.count)}</span>
                         </div>
                         <div className="admin-bar-track" aria-hidden="true">
                           <div className="admin-bar-fill is-plum" style={{ width: `${step.widthPercent}%` }} />
@@ -626,8 +628,8 @@ function AnalyticsPage() {
                       return (
                         <div className="admin-micro-event-card" key={eventKey}>
                           <span>{label}</span>
-                          <strong>{entry.count.toLocaleString()}</strong>
-                          <small>{entry.users.toLocaleString()} users</small>
+                          <strong>{formatCount(entry.count)}</strong>
+                          <small>{formatCount(entry.users)} users</small>
                         </div>
                       );
                     })}
@@ -662,9 +664,9 @@ function AnalyticsPage() {
                           {gaReport.topItems.map((item) => (
                             <tr key={item.name}>
                               <td><strong>{item.name}</strong></td>
-                              <td>{item.viewed.toLocaleString()}</td>
-                              <td>{item.addedToCart.toLocaleString()}</td>
-                              <td>{item.purchased.toLocaleString()}</td>
+                              <td>{formatCount(item.viewed)}</td>
+                              <td>{formatCount(item.addedToCart)}</td>
+                              <td>{formatCount(item.purchased)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -698,21 +700,23 @@ function AnalyticsPage() {
                     </div>
                     <div className="admin-device-grid">
                       {(gaReport.devices || []).map((device) => {
-                        const pct = Math.round((device.sessions / totalDeviceSessions) * 100);
-                        const Icon = DEVICE_ICONS[device.category.toLowerCase()] || LuMonitorSmartphone;
+                        const category = String(device?.category || "unknown");
+                        const sessions = Number(device?.sessions) || 0;
+                        const pct = Math.round((sessions / totalDeviceSessions) * 100);
+                        const Icon = DEVICE_ICONS[category.toLowerCase()] || LuMonitorSmartphone;
                         return (
-                          <div className="admin-device-card" key={device.category}>
+                          <div className="admin-device-card" key={category}>
                             <ProgressRing
                               value={pct}
                               max={100}
                               size={84}
-                              label={`${device.category} share`}
-                              sublabel={device.category}
+                              label={`${category} share`}
+                              sublabel={category}
                             />
                             <div className="admin-device-meta">
                               <Icon aria-hidden="true" />
-                              <strong>{device.sessions.toLocaleString()} sessions</strong>
-                              <span>{device.users.toLocaleString()} users</span>
+                              <strong>{formatCount(sessions)} sessions</strong>
+                              <span>{formatCount(device?.users)} users</span>
                             </div>
                           </div>
                         );
@@ -729,17 +733,18 @@ function AnalyticsPage() {
                     </div>
                     <div className="admin-bar-list">
                       {(gaReport.cities || []).map((row) => {
-                        const topUsers = Math.max(1, gaReport.cities?.[0]?.users || 1);
+                        const topUsers = Math.max(1, Number(gaReport.cities?.[0]?.users) || 1);
+                        const users = Number(row?.users) || 0;
                         return (
                           <div className="admin-bar-item" key={`${row.city}-${row.country}`}>
                             <div className="admin-bar-meta">
                               <span>{row.city}{row.country ? `, ${row.country}` : ""}</span>
-                              <strong>{row.users.toLocaleString()} users · {row.sessions.toLocaleString()} sessions</strong>
+                              <strong>{formatCount(users)} users · {formatCount(row?.sessions)} sessions</strong>
                             </div>
                             <div className="admin-bar-track" aria-hidden="true">
                               <div
                                 className="admin-bar-fill is-secondary"
-                                style={{ width: `${Math.max(8, Math.round((row.users / topUsers) * 100))}%` }}
+                                style={{ width: `${Math.max(8, Math.round((users / topUsers) * 100))}%` }}
                               />
                             </div>
                           </div>
@@ -778,8 +783,8 @@ function AnalyticsPage() {
                           <tr key={`${page.path}-${page.title}`}>
                             <td><code>{page.path}</code></td>
                             <td>{page.title}</td>
-                            <td>{page.views.toLocaleString()}</td>
-                            <td>{page.users.toLocaleString()}</td>
+                            <td>{formatCount(page.views)}</td>
+                            <td>{formatCount(page.users)}</td>
                             <td>{formatDuration(page.avgDuration)}</td>
                           </tr>
                         ))}

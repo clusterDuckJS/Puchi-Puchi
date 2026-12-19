@@ -1,4 +1,4 @@
-import { Suspense, useState } from "react";
+import { useState } from "react";
 import {
   LuActivity,
   LuExternalLink,
@@ -17,11 +17,11 @@ import {
   LuX,
 } from "react-icons/lu";
 import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
-import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import { updateStoreSettings, useStoreSettings } from "../../utils/storeSettings";
 import { supabase } from "../../utils/supabase";
 import { getGaInstrumentationStatus } from "./gaClient";
 import AdminReviewsPage from "./AdminReviewsPage";
+import AnalyticsPage from "./AnalyticsPage";
 import GalleryAdminPage from "./GalleryAdminPage";
 import OrdersPage from "./OrdersPage";
 import OverviewPage from "./OverviewPage";
@@ -29,8 +29,6 @@ import ProductsPage from "./ProductsPage";
 import UsersPage from "./UsersPage";
 import "./admin.css";
 import "./admin-dashboard.css";
-
-const AnalyticsPage = lazyWithRetry(() => import("./AnalyticsPage"));
 
 const adminNavGroups = [
   {
@@ -226,18 +224,16 @@ function Admin() {
       </aside>
 
       <main className="admin-content">
-        <Suspense fallback={<p className="admin-status-message">Loading section...</p>}>
-          <Routes>
-            <Route index element={<OverviewPage />} />
-            <Route path="analytics" element={<AnalyticsPage />} />
-            <Route path="orders" element={<OrdersPage />} />
-            <Route path="users" element={<UsersPage />} />
-            <Route path="reviews" element={<AdminReviewsPage />} />
-            <Route path="products" element={<ProductsPage />} />
-            <Route path="gallery" element={<GalleryAdminPage />} />
-            <Route path="*" element={<Navigate to="/admin" replace />} />
-          </Routes>
-        </Suspense>
+        <Routes>
+          <Route index element={<OverviewPage />} />
+          <Route path="analytics" element={<AnalyticsPage />} />
+          <Route path="orders" element={<OrdersPage />} />
+          <Route path="users" element={<UsersPage />} />
+          <Route path="reviews" element={<AdminReviewsPage />} />
+          <Route path="products" element={<ProductsPage />} />
+          <Route path="gallery" element={<GalleryAdminPage />} />
+          <Route path="*" element={<Navigate to="/admin" replace />} />
+        </Routes>
       </main>
     </div>
   );
