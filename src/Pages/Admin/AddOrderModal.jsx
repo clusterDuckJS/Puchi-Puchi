@@ -25,6 +25,7 @@ import {
   ORDER_TRACKING_CARRIERS,
 } from "../../utils/orders";
 import { supabase } from "../../utils/supabase";
+import { formatWorkingDaysLabel, useStoreSettings } from "../../utils/storeSettings";
 import { centsToRupees, currency, getProfileName, rupeesToCents } from "./adminUtils";
 import { isMissingOrderSourceColumnsError } from "./orderUtils";
 
@@ -63,6 +64,8 @@ function AddOrderModal({ open, onClose, onCreated }) {
   const pointerDownOutsideRef = useRef(false);
   const headingId = useId();
   const formId = useId();
+  const storeSettings = useStoreSettings();
+  const dispatchLabel = formatWorkingDaysLabel(storeSettings?.customDispatchWorkingDays);
 
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -1015,7 +1018,7 @@ function AddOrderModal({ open, onClose, onCreated }) {
                   value={craftingSpeed}
                   onChange={(e) => setCraftingSpeed(e.target.value)}
                 >
-                  <option value="standard">Standard (5 working days)</option>
+                  <option value="standard">Standard ({dispatchLabel})</option>
                   <option value="priority">Priority (+50%)</option>
                 </select>
               </div>

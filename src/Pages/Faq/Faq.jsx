@@ -10,6 +10,7 @@ import {
   LuShieldCheck,
   LuSparkles,
 } from "react-icons/lu";
+import { formatWorkingDaysLabel, useStoreSettings } from "../../utils/storeSettings";
 import "./faq.css";
 
 const faqCategories = [
@@ -20,7 +21,8 @@ const faqCategories = [
     questions: [
       {
         question: "How long does shipping take?",
-        answer: `Our standard production and dispatch time is 5 working days. In a hurry? You can opt to 'skip the queue' for a 50% surcharge, and we'll prioritize your design, printing, and painting to dispatch your mini within 48 hours!
+        answer: (dispatchLabel) =>
+          `Our standard production and dispatch time is ${dispatchLabel}. In a hurry? You can opt to 'skip the queue' for a 50% surcharge, and we'll prioritize your design, printing, and painting to dispatch your mini within 48 hours!
 Once your figurine is on its way, Standard Delivery takes 3-6 days (which is free for orders above ₹1000). For a speedier arrival, our Priority Delivery takes just 2-3 days.`
       },
       {
@@ -158,6 +160,8 @@ If you added the Puchi Armor Guarantee, I'll get a free replacement started for 
 
 function Faq() {
   const location = useLocation();
+  const storeSettings = useStoreSettings();
+  const dispatchLabel = formatWorkingDaysLabel(storeSettings?.customDispatchWorkingDays);
   const hashCategoryId = location.hash.replace("#", "");
   const hashTargetCategory = faqCategories.find((category) => category.id === hashCategoryId);
   const [selectedCategory, setSelectedCategory] = useState(null);
@@ -235,7 +239,11 @@ function Faq() {
                   <span>{item.question}</span>
                   <LuChevronDown />
                 </summary>
-                <p>{item.answer}</p>
+                <p>
+                  {typeof item.answer === "function"
+                    ? item.answer(dispatchLabel)
+                    : item.answer}
+                </p>
               </details>
             ))}
           </div>

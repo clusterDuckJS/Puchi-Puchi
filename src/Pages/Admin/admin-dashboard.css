@@ -2931,6 +2931,15 @@ dialog.admin-order-dialog::backdrop {
   font-weight: 700;
 }
 
+.admin-studio-unsaved-badge {
+  padding: 0.28rem 0.68rem;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
 .admin-studio-pill.is-paused {
   background: #fef3c7;
   border-color: rgb(217 119 6 / 28%);

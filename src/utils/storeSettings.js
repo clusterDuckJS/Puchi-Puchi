@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { supabase } from "./supabase";
 import { withRequestTimeout } from "./request";
 import {
@@ -24,11 +24,10 @@ export {
 };
 
 export const STORE_SETTINGS_UPDATED_EVENT = "puchi-store-settings-updated";
-const STORE_SETTINGS_CACHE_KEY = "puchi-store-settings-v3";
-const STORE_SETTINGS_TTL_MS = 5 * 1000;
-
-let memoryEntry = null;
-let inFlightPromise = null;
+const STORE_SETTINGS_CACHE_KEY = "puchi-store-settings-v4";
+const STORE_SETTINGS_TTL_MS = 10 * 1000;
+const FOCUS_REFRESH_THROTTLE_MS = 3000;
+const REQUEST_TIMEOUT_MS = 10000;
 
 const getStorage = () => {
   if (typeof window === "undefined") return null;
@@ -41,10 +40,6 @@ const getStorage = () => {
 
 const readCachedSettings = ({ ignoreExpiry = false } = {}) => {
   const now = Date.now();
-  if (memoryEntry && (ignoreExpiry || memoryEntry.expiresAt > now)) {
-    return memoryEntry.data;
-  }
-
   const storage = getStorage();
   if (!storage) return null;
 
@@ -53,12 +48,9 @@ const readCachedSettings = ({ ignoreExpiry = false } = {}) => {
     if (!raw) return null;
 
     const parsed = JSON.parse(raw);
-    if (!parsed || (!ignoreExpiry && parsed.expiresAt <= now)) {
-      if (!ignoreExpiry) storage.removeItem(STORE_SETTINGS_CACHE_KEY);
-      return null;
-    }
+    if (!parsed || !parsed.data || parsed.data.isFallback) return null;
+    if (!ignoreExpiry && parsed.expiresAt <= now) return null;
 
-    memoryEntry = parsed;
     return parsed.data;
   } catch {
     return null;
@@ -66,12 +58,12 @@ const readCachedSettings = ({ ignoreExpiry = false } = {}) => {
 };
 
 const writeCachedSettings = (data) => {
+  if (!data || data.isFallback) return;
+
   const entry = {
     data,
     expiresAt: Date.now() + STORE_SETTINGS_TTL_MS,
   };
-
-  memoryEntry = entry;
 
   const storage = getStorage();
   if (storage) {
@@ -83,14 +75,7 @@ const writeCachedSettings = (data) => {
   }
 };
 
-export const notifyStoreSettingsUpdated = (data) => {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(STORE_SETTINGS_UPDATED_EVENT, { detail: data }));
-  }
-};
-
 export const invalidateStoreSettingsCache = () => {
-  memoryEntry = null;
   const storage = getStorage();
   if (storage) {
     try {
@@ -101,48 +86,161 @@ export const invalidateStoreSettingsCache = () => {
   }
 };
 
-export const getInitialStoreSettingsSnapshot = () =>
-  readCachedSettings({ ignoreExpiry: true }) || getDefaultStoreSettings();
+const initialCached = readCachedSettings({ ignoreExpiry: true });
+let currentSnapshot = initialCached
+  ? { ...initialCached, hasLoadedOnce: true }
+  : { ...getDefaultStoreSettings(), hasLoadedOnce: false };
+
+let settingsVersion = 0;
+let lastFetchedAt = 0;
+let inFlightPromise = null;
+const listeners = new Set();
+
+const emitSnapshot = (nextData, { markLoaded = true } = {}) => {
+  currentSnapshot = {
+    ...nextData,
+    hasLoadedOnce: markLoaded ? true : currentSnapshot.hasLoadedOnce,
+  };
+
+  for (const listener of listeners) {
+    listener();
+  }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(STORE_SETTINGS_UPDATED_EVENT, { detail: currentSnapshot }));
+  }
+};
+
+const subscribe = (listener) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+const getSnapshot = () => currentSnapshot;
+
+const fetchRpcDirect = async () => {
+  const supabaseUrl = import.meta.env?.VITE_SUPABASE_URL;
+  const supabaseKey = import.meta.env?.VITE_SUPABASE_ANON_KEY;
+
+  if (!supabaseUrl || !supabaseKey || typeof fetch !== "function") {
+    return null;
+  }
+
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller && typeof window !== "undefined"
+    ? window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+    : null;
+
+  try {
+    const response = await fetch(
+      `${supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/get_custom_order_availability`,
+      {
+        method: "POST",
+        headers: {
+          apikey: supabaseKey,
+          Authorization: `Bearer ${supabaseKey}`,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+        cache: "no-store",
+        signal: controller?.signal,
+      },
+    );
+
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data && typeof data === "object" ? data : null;
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null && typeof window !== "undefined") {
+      window.clearTimeout(timer);
+    }
+  }
+};
+
+export const notifyStoreSettingsUpdated = (data) => {
+  if (data && !data.isFallback) {
+    writeCachedSettings(data);
+    emitSnapshot(data, { markLoaded: true });
+  }
+};
+
+export const getInitialStoreSettingsSnapshot = () => currentSnapshot;
 
 export const fetchStoreSettings = async ({ forceRefresh = false } = {}) => {
   if (!forceRefresh) {
     const cached = readCachedSettings();
-    if (cached) return cached;
+    if (cached) {
+      if (currentSnapshot.isFallback) {
+        emitSnapshot(cached, { markLoaded: true });
+      }
+      return cached;
+    }
   }
 
-  if (inFlightPromise && !forceRefresh) {
+  if (inFlightPromise) {
     return inFlightPromise;
   }
 
+  const requestVersion = settingsVersion;
+
   inFlightPromise = (async () => {
     try {
-      const { data: rpcData, error: rpcError } = await withRequestTimeout(
-        supabase.rpc("get_custom_order_availability"),
-      );
+      let normalized = null;
 
-      if (!rpcError && rpcData) {
-        const normalized = normalizeAvailabilityPayload(rpcData, false);
+      const directData = await fetchRpcDirect();
+      if (directData) {
+        normalized = normalizeAvailabilityPayload(directData, false);
+      } else {
+        const { data: rpcData, error: rpcError } = await withRequestTimeout(
+          supabase.rpc("get_custom_order_availability"),
+          REQUEST_TIMEOUT_MS,
+        );
+
+        if (!rpcError && rpcData) {
+          normalized = normalizeAvailabilityPayload(rpcData, false);
+        } else {
+          const { data: rowData, error: rowError } = await withRequestTimeout(
+            supabase
+              .from("store_settings")
+              .select("custom_dispatch_working_days, custom_monthly_order_limit, custom_slots_override, store_paused, store_reopen_date")
+              .eq("id", "default")
+              .maybeSingle(),
+            REQUEST_TIMEOUT_MS,
+          );
+
+          if (!rowError && rowData) {
+            normalized = normalizeAvailabilityPayload(rowData, false);
+          }
+        }
+      }
+
+      if (requestVersion !== settingsVersion) {
+        return currentSnapshot;
+      }
+
+      if (normalized) {
+        lastFetchedAt = Date.now();
         writeCachedSettings(normalized);
+        emitSnapshot(normalized, { markLoaded: true });
         return normalized;
       }
 
-      const { data: rowData, error: rowError } = await withRequestTimeout(
-        supabase
-          .from("store_settings")
-          .select("custom_dispatch_working_days, custom_monthly_order_limit, custom_slots_override, store_paused, store_reopen_date")
-          .eq("id", "default")
-          .maybeSingle(),
-      );
-
-      if (!rowError && rowData) {
-        const normalized = normalizeAvailabilityPayload(rowData, false);
-        writeCachedSettings(normalized);
-        return normalized;
+      // Never overwrite real live data with fallback defaults on transient network failure.
+      if (!currentSnapshot.isFallback) {
+        return currentSnapshot;
       }
 
-      return getDefaultStoreSettings();
+      emitSnapshot(getDefaultStoreSettings(), { markLoaded: true });
+      return currentSnapshot;
     } catch {
-      return getDefaultStoreSettings();
+      if (!currentSnapshot.isFallback) {
+        return currentSnapshot;
+      }
+
+      emitSnapshot(getDefaultStoreSettings(), { markLoaded: true });
+      return currentSnapshot;
     } finally {
       inFlightPromise = null;
     }
@@ -152,7 +250,9 @@ export const fetchStoreSettings = async ({ forceRefresh = false } = {}) => {
 };
 
 export const updateStoreSettings = async (patch = {}) => {
-  const current = await fetchStoreSettings({ forceRefresh: false }).catch(() => getDefaultStoreSettings());
+  const current = !currentSnapshot.isFallback
+    ? currentSnapshot
+    : await fetchStoreSettings({ forceRefresh: false }).catch(() => getDefaultStoreSettings());
 
   const dispatchDays = Math.max(
     1,
@@ -208,62 +308,52 @@ export const updateStoreSettings = async (patch = {}) => {
 
   if (error) throw error;
 
+  settingsVersion += 1;
+  inFlightPromise = null;
   invalidateStoreSettingsCache();
+
   const updated = await fetchStoreSettings({ forceRefresh: true });
-  notifyStoreSettingsUpdated(updated);
   return updated;
 };
 
+let globalListenersAttached = false;
+
+const triggerThrottledRefresh = () => {
+  if (Date.now() - lastFetchedAt < FOCUS_REFRESH_THROTTLE_MS) return;
+  fetchStoreSettings({ forceRefresh: true }).catch(() => {});
+};
+
+const ensureGlobalListeners = () => {
+  if (globalListenersAttached || typeof window === "undefined") return;
+  globalListenersAttached = true;
+
+  window.addEventListener("storage", (event) => {
+    if (event.key === STORE_SETTINGS_CACHE_KEY) {
+      const nextCached = readCachedSettings({ ignoreExpiry: true });
+      if (nextCached && !nextCached.isFallback) {
+        emitSnapshot(nextCached, { markLoaded: true });
+      }
+      fetchStoreSettings({ forceRefresh: true }).catch(() => {});
+    }
+  });
+
+  window.addEventListener("focus", triggerThrottledRefresh);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      triggerThrottledRefresh();
+    }
+  });
+};
+
 export const useStoreSettings = () => {
-  const [settings, setSettings] = useState(getInitialStoreSettingsSnapshot);
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   useEffect(() => {
-    let active = true;
+    ensureGlobalListeners();
+    if (!snapshot.hasLoadedOnce || Date.now() - lastFetchedAt > STORE_SETTINGS_TTL_MS) {
+      fetchStoreSettings({ forceRefresh: true }).catch(() => {});
+    }
+  }, [snapshot.hasLoadedOnce]);
 
-    const refresh = () => {
-      fetchStoreSettings({ forceRefresh: true })
-        .then((next) => {
-          if (active && next) setSettings(next);
-        })
-        .catch(() => {});
-    };
-
-    refresh();
-
-    const handleUpdated = (event) => {
-      if (event?.detail) {
-        setSettings(event.detail);
-      } else {
-        refresh();
-      }
-    };
-
-    const handleStorage = (event) => {
-      if (event.key === STORE_SETTINGS_CACHE_KEY) {
-        invalidateStoreSettingsCache();
-        refresh();
-      }
-    };
-
-    const handleVisibility = () => {
-      if (document.visibilityState === "visible") {
-        refresh();
-      }
-    };
-
-    window.addEventListener(STORE_SETTINGS_UPDATED_EVENT, handleUpdated);
-    window.addEventListener("storage", handleStorage);
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", handleVisibility);
-
-    return () => {
-      active = false;
-      window.removeEventListener(STORE_SETTINGS_UPDATED_EVENT, handleUpdated);
-      window.removeEventListener("storage", handleStorage);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", handleVisibility);
-    };
-  }, []);
-
-  return settings;
+  return snapshot;
 };

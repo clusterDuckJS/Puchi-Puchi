@@ -627,6 +627,7 @@ function ProductDetails() {
   const descriptionHtml = sanitizeRichText(product.description)
   const isMadeJustForYou = isCustomProduct(product)
 
+  const isWaitingForStudioSettings = isMadeJustForYou && !storeSettings?.hasLoadedOnce
   const stockCount = Math.max(0, Number(variant?.stock ?? 0))
   const remainingMonthlySlots = Math.max(0, Number(storeSettings?.remainingSlots ?? 0))
   const monthlyLimit = Math.max(0, Number(storeSettings?.customMonthlyOrderLimit ?? 20))
@@ -635,7 +636,7 @@ function ProductDetails() {
   const currentMonthLabel = getCurrentMonthLabel()
 
   const maxOrderQuantity = isMadeJustForYou ? remainingMonthlySlots : stockCount
-  const isAvailable = isMadeJustForYou ? remainingMonthlySlots > 0 : stockCount > 0
+  const isAvailable = isMadeJustForYou ? (isWaitingForStudioSettings || remainingMonthlySlots > 0) : stockCount > 0
   const canAddToCart = Boolean(variant?.id) && isAvailable && !isAddingToCart
   const capacityRatio = monthlyLimit > 0
     ? Math.max(0, Math.min(100, Math.round((remainingMonthlySlots / monthlyLimit) * 100)))
@@ -967,7 +968,11 @@ function ProductDetails() {
                   <div className="product-highlight-item">
                     <LuClock3 aria-hidden="true" />
                     <div>
-                      <strong>{formatWorkingDaysLabel(dispatchWorkingDays)} Dispatch</strong>
+                      <strong>
+                        {isWaitingForStudioSettings
+                          ? "Made on Order"
+                          : `${formatWorkingDaysLabel(dispatchWorkingDays)} Dispatch`}
+                      </strong>
                       <span>Current made-on-order timeline</span>
                     </div>
                   </div>
@@ -1057,48 +1062,65 @@ function ProductDetails() {
 
             {variant?.id && (
               isMadeJustForYou ? (
-                <div
-                  className={`product-custom-capacity-card ${remainingMonthlySlots > 0 ? "" : "is-full"}`}
-                  aria-label="Custom order availability and dispatch time"
-                >
-                  <div className="product-capacity-row">
-                    <div className="product-capacity-icon" aria-hidden="true">
-                      <LuCalendarCheck />
-                    </div>
-                    <div className="product-capacity-copy">
-                      <div className="product-capacity-title-line">
-                        <strong>Made on Order · {currentMonthLabel} Capacity</strong>
-                        <span className={`product-capacity-pill ${remainingMonthlySlots > 0 ? "" : "is-full"}`}>
-                          {remainingMonthlySlots > 0
-                            ? `${remainingMonthlySlots} slot${remainingMonthlySlots === 1 ? "" : "s"} open`
-                            : "Full for this month"}
-                        </span>
+                isWaitingForStudioSettings ? (
+                  <div
+                    className="product-custom-capacity-card is-loading"
+                    aria-label="Loading custom order availability and dispatch time"
+                  >
+                    <div className="product-capacity-row">
+                      <div className="product-capacity-icon" aria-hidden="true">
+                        <LuCalendarCheck />
                       </div>
-                      <p>
-                        {remainingMonthlySlots > 0
-                          ? `We can accommodate ${remainingMonthlySlots} more custom ${remainingMonthlySlots === 1 ? "order" : "orders"} this month.`
-                          : `We have reached our custom order limit for ${currentMonthLabel}. Check back soon for new slots.`}
-                      </p>
-                      {!hasCustomOverride && monthlyLimit > 0 && (
-                        <div className="product-capacity-meter" aria-hidden="true">
-                          <span style={{ width: `${capacityRatio}%` }} />
+                      <div className="product-capacity-copy">
+                        <strong>Made on Order · {currentMonthLabel} Capacity</strong>
+                        <p>Checking live monthly slots and current dispatch timeline...</p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className={`product-custom-capacity-card ${remainingMonthlySlots > 0 ? "" : "is-full"}`}
+                    aria-label="Custom order availability and dispatch time"
+                  >
+                    <div className="product-capacity-row">
+                      <div className="product-capacity-icon" aria-hidden="true">
+                        <LuCalendarCheck />
+                      </div>
+                      <div className="product-capacity-copy">
+                        <div className="product-capacity-title-line">
+                          <strong>Made on Order · {currentMonthLabel} Capacity</strong>
+                          <span className={`product-capacity-pill ${remainingMonthlySlots > 0 ? "" : "is-full"}`}>
+                            {remainingMonthlySlots > 0
+                              ? `${remainingMonthlySlots} slot${remainingMonthlySlots === 1 ? "" : "s"} open`
+                              : "Full for this month"}
+                          </span>
                         </div>
-                      )}
+                        <p>
+                          {remainingMonthlySlots > 0
+                            ? `We can accommodate ${remainingMonthlySlots} more custom ${remainingMonthlySlots === 1 ? "order" : "orders"} this month.`
+                            : `We have reached our custom order limit for ${currentMonthLabel}. Check back soon for new slots.`}
+                        </p>
+                        {!hasCustomOverride && monthlyLimit > 0 && (
+                          <div className="product-capacity-meter" aria-hidden="true">
+                            <span style={{ width: `${capacityRatio}%` }} />
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="product-dispatch-row">
-                    <div className="product-dispatch-icon" aria-hidden="true">
-                      <LuClock3 />
-                    </div>
-                    <div>
-                      <strong>Current dispatch time: {formatWorkingDaysLabel(dispatchWorkingDays)}</strong>
-                      <p>
-                        Handcrafted after you approve your WhatsApp preview. Priority 48-hour queue is available at checkout.
-                      </p>
+                    <div className="product-dispatch-row">
+                      <div className="product-dispatch-icon" aria-hidden="true">
+                        <LuClock3 />
+                      </div>
+                      <div>
+                        <strong>Current dispatch time: {formatWorkingDaysLabel(dispatchWorkingDays)}</strong>
+                        <p>
+                          Handcrafted after you approve your WhatsApp preview. Priority 48-hour queue is available at checkout.
+                        </p>
+                      </div>
                     </div>
                   </div>
-                </div>
+                )
               ) : (
                 <div className={`product-stock-banner ${isAvailable ? (stockCount <= 3 ? "low" : "") : "out"}`}>
                   <LuPackageCheck aria-hidden="true" />

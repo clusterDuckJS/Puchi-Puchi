@@ -43,9 +43,8 @@ import {
   fetchStoreSettings,
   formatWorkingDaysLabel,
   getCurrentMonthLabel,
-  getDefaultStoreSettings,
-  STORE_SETTINGS_UPDATED_EVENT,
   updateStoreSettings,
+  useStoreSettings,
 } from "../../utils/storeSettings";
 import { supabase } from "../../utils/supabase";
 import { PageHeader, RichTextEditor, SearchField } from "./AdminShared";
@@ -375,6 +374,9 @@ function StudioCapacityPanel({
             <LuCheck aria-hidden="true" />
             <span>{saving ? "Saving..." : "Save Studio Settings"}</span>
           </button>
+          {draft.dirty && !saving && (
+            <span className="admin-studio-unsaved-badge">Unsaved changes</span>
+          )}
           {statusMessage && <span className="admin-form-success" role="status">{statusMessage}</span>}
           {errorMessage && <span className="admin-form-error text-error" role="alert">{errorMessage}</span>}
           {settings.isFallback && !errorMessage && (
@@ -1113,7 +1115,7 @@ function ProductFormModal({
 
 function ProductsPage() {
   const [products, setProducts] = useState([]);
-  const [storeSettings, setStoreSettings] = useState(getDefaultStoreSettings);
+  const storeSettings = useStoreSettings();
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState("");
   const [settingsError, setSettingsError] = useState("");
@@ -1137,7 +1139,7 @@ function ProductsPage() {
     setError("");
 
     try {
-      const [productsResult, settingsResult] = await Promise.all([
+      const [productsResult] = await Promise.all([
         withRequestTimeout(supabase
           .from("products")
           .select(`
@@ -1147,7 +1149,7 @@ function ProductsPage() {
             )
           `)
           .order("created_at", { ascending: false })),
-        fetchStoreSettings({ forceRefresh: true }).catch(() => getDefaultStoreSettings()),
+        fetchStoreSettings({ forceRefresh: true }).catch(() => null),
       ]);
 
       if (productsResult.error) {
@@ -1156,10 +1158,6 @@ function ProductsPage() {
         setProducts([]);
       } else {
         setProducts(productsResult.data || []);
-      }
-
-      if (settingsResult) {
-        setStoreSettings(settingsResult);
       }
     } catch (fetchError) {
       console.error("Admin products fetch error:", fetchError);
@@ -1179,24 +1177,13 @@ function ProductsPage() {
     return () => window.clearTimeout(timer);
   }, [fetchProducts]);
 
-  useEffect(() => {
-    const handleSettingsUpdate = (event) => {
-      if (event?.detail) {
-        setStoreSettings(event.detail);
-      }
-    };
-    window.addEventListener(STORE_SETTINGS_UPDATED_EVENT, handleSettingsUpdate);
-    return () => window.removeEventListener(STORE_SETTINGS_UPDATED_EVENT, handleSettingsUpdate);
-  }, []);
-
   const handleSaveStudioSettings = async (nextValues) => {
     setSavingSettings(true);
     setSettingsMessage("");
     setSettingsError("");
 
     try {
-      const updated = await updateStoreSettings(nextValues);
-      setStoreSettings(updated);
+      await updateStoreSettings(nextValues);
       setSettingsMessage("Studio dispatch & capacity settings saved.");
       return true;
     } catch (saveError) {
