@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   LuBox,
   LuCircleCheck,
@@ -203,11 +203,19 @@ function OrdersTab({ orders, loading, error }) {
                       )}
                       {customUpload?.whatsapp_number && <small>WhatsApp preview: {customUpload.whatsapp_number}</small>}
                       {getSelectedAddOnList(customUpload).map((addon, idx) => (
-                        <small key={`${addon.id || addon.label}-${idx}`}>
-                          {addon.label}
-                          {addon.text ? `: ${addon.text}` : ""}
-                          {addon.price > 0 ? ` (+${formatCartPrice(addon.price)})` : " (Free)"}
-                        </small>
+                        <Fragment key={`${addon.id || addon.label}-${idx}`}>
+                          <small>
+                            {addon.label}
+                            {addon.text ? `: ${addon.text}` : ""}
+                            {addon.price > 0 ? ` (+${formatCartPrice(addon.price)})` : " (Free)"}
+                          </small>
+                          {addon.image_url && (
+                            <CustomReferenceLink
+                              value={addon.image_url}
+                              label={`View photo (${addon.label})`}
+                            />
+                          )}
+                        </Fragment>
                       ))}
                       {(customUploadStatus || customUploadNotes) && (
                         <div className="profile-custom-update">

@@ -545,6 +545,62 @@ test("custom product helpers, discount percentages, and store availability norma
       { id: "product_box", label: "Product box", price: 15000, text: "" },
     ],
   );
+
+  // Legacy pet figurine add-on gets clearer wording and requires a pet photo until explicitly saved
+  const upgradedPetAddOns = getProductAddOns({
+    add_ons: [
+      { id: "add_your_pet_figurine", label: "Add Your Pet figurine", price: 39900, requires_text: false },
+    ],
+  });
+  assert.equal(upgradedPetAddOns[0].label, "Add a Mini Pet Figurine (5 cm)");
+  assert.match(upgradedPetAddOns[0].description, /5 cm/);
+  assert.equal(upgradedPetAddOns[0].requires_image, true);
+  assert.equal(upgradedPetAddOns[0].image_label, "Upload your pet's photo");
+
+  // Explicit admin edits on the pet add-on are respected
+  const explicitPetAddOns = getProductAddOns({
+    add_ons: [
+      {
+        id: "add_your_pet_figurine",
+        label: "Add Your Pet figurine",
+        price: 39900,
+        requires_text: false,
+        requires_image: false,
+      },
+    ],
+  });
+  assert.equal(explicitPetAddOns[0].label, "Add Your Pet figurine");
+  assert.equal(explicitPetAddOns[0].requires_image, false);
+
+  // Image-requiring add-ons preserve image_url on selected_add_ons and don't trip product_box flag
+  assert.deepEqual(
+    getSelectedAddOnList({
+      selected_add_ons: [
+        {
+          id: "add_your_pet_figurine",
+          label: "Add a Mini Pet Figurine (5 cm)",
+          price: 39900,
+          text: null,
+          image_url: "user-1/pet-ref.webp",
+        },
+      ],
+    }),
+    [
+      {
+        id: "add_your_pet_figurine",
+        label: "Add a Mini Pet Figurine (5 cm)",
+        price: 39900,
+        text: "",
+        image_url: "user-1/pet-ref.webp",
+      },
+    ],
+  );
+  assert.equal(
+    buildLegacyAddOnFlags([
+      { id: "pet_in_box", label: "Pet in a box", price: 39900, requires_image: true },
+    ]).allow_product_box,
+    false,
+  );
 });
 
 test("QA regression guards: discount ceiling, GA zero-discount fallback, priority due dates, and protocol-relative imgs", () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   LuCheck,
   LuCopy,
@@ -934,11 +934,19 @@ function OrdersPage() {
                               </div>
 
                               {selectedAddOns.map((addon, idx) => (
-                                <em key={`${addon.id || addon.label}-${idx}`}>
-                                  {addon.label}
-                                  {addon.text ? `: ${addon.text}` : ""}
-                                  {addon.price > 0 ? ` (+${currency.format(addon.price / 100)})` : " (Free)"}
-                                </em>
+                                <Fragment key={`${addon.id || addon.label}-${idx}`}>
+                                  <em>
+                                    {addon.label}
+                                    {addon.text ? `: ${addon.text}` : ""}
+                                    {addon.price > 0 ? ` (+${currency.format(addon.price / 100)})` : " (Free)"}
+                                  </em>
+                                  {addon.image_url && (
+                                    <CustomReferenceLink
+                                      value={addon.image_url}
+                                      label={`View photo (${addon.label})`}
+                                    />
+                                  )}
+                                </Fragment>
                               ))}
 
                               {customUpload?.image_url && (

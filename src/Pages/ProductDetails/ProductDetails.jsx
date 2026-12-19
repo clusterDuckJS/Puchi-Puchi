@@ -52,8 +52,28 @@ const AuthModal = lazy(() => import('../../Components/Auth/AuthModal'))
 
 const CUSTOM_IMAGE_MAX_BYTES = 15 * 1024 * 1024
 const CUSTOM_BASE_TEXT_MAX_LENGTH = 40
+const CUSTOM_IMAGE_ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif"]
+const CUSTOM_IMAGE_ALLOWED_EXTS = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"]
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const PRODUCT_DRAFT_PREFIX = "puchi-product-draft:"
+
+const validateCustomImageFile = (file) => {
+  const fileType = String(file.type || "").toLowerCase()
+  const ext = String(file.name || "").split(".").pop()?.toLowerCase() || ""
+  if (!CUSTOM_IMAGE_ALLOWED_TYPES.includes(fileType) && !CUSTOM_IMAGE_ALLOWED_EXTS.includes(ext)) {
+    return "Please upload a JPG, PNG, WEBP, GIF, or HEIC image file."
+  }
+  if (file.size > CUSTOM_IMAGE_MAX_BYTES) {
+    return "Image must be 15MB or smaller."
+  }
+  return ""
+}
+
+const revokePreviewUrls = (previewMap) => {
+  Object.values(previewMap || {}).forEach((url) => {
+    if (url) URL.revokeObjectURL(url)
+  })
+}
 
 const readProductDraft = (productId) => {
   if (typeof window === "undefined" || !productId) return null
@@ -419,6 +439,8 @@ function ProductDetails() {
   const customImageInputRef = useRef(null)
   const whatsAppInputRef = useRef(null)
   const addOnInputRefs = useRef({})
+  const addOnImageInputRefs = useRef({})
+  const addOnImagePreviewsRef = useRef({})
   const whatsAppId = useId()
   const addOnFieldPrefix = useId()
   const customImageId = useId()
@@ -440,6 +462,8 @@ function ProductDetails() {
   const [whatsAppNumber, setWhatsAppNumber] = useState("")
   const [selectedAddOnIds, setSelectedAddOnIds] = useState([])
   const [addOnTexts, setAddOnTexts] = useState({})
+  const [addOnImageFiles, setAddOnImageFiles] = useState({})
+  const [addOnImagePreviews, setAddOnImagePreviews] = useState({})
   const [isWishlisted, setIsWishlisted] = useState(false)
   const [isTogglingWishlist, setIsTogglingWishlist] = useState(false)
   const [openAuth, setOpenAuth] = useState(false)
@@ -509,6 +533,14 @@ function ProductDetails() {
   }, [customImagePreview])
 
   useEffect(() => {
+    addOnImagePreviewsRef.current = addOnImagePreviews
+  }, [addOnImagePreviews])
+
+  useEffect(() => () => {
+    revokePreviewUrls(addOnImagePreviewsRef.current)
+  }, [])
+
+  useEffect(() => {
     const variants = product?.product_variants || []
     const activeVariants = variants.filter((variant) => variant.is_active !== false)
     const lowestPricedVariant = getLowestPricedVariant(activeVariants)
@@ -523,6 +555,9 @@ function ProductDetails() {
     setWhatsAppNumber(savedDraft?.whatsAppNumber || "")
     setSelectedAddOnIds(Array.isArray(savedDraft?.selectedAddOnIds) ? savedDraft.selectedAddOnIds : [])
     setAddOnTexts(savedDraft?.addOnTexts && typeof savedDraft.addOnTexts === "object" ? savedDraft.addOnTexts : {})
+    revokePreviewUrls(addOnImagePreviewsRef.current)
+    setAddOnImageFiles({})
+    setAddOnImagePreviews({})
     setCartError("")
     setCartMessage("")
     setInvalidField("")
@@ -765,10 +800,18 @@ function ProductDetails() {
         addOnInputRefs.current[addon.id]?.focus()
         return
       }
+      if (addon.requires_image && !addOnImageFiles[addon.id]) {
+        setInvalidField(`addon-image:${addon.id}`)
+        setCartError(`Please upload a photo for "${addon.label}".`)
+        const imageInput = addOnImageInputRefs.current[addon.id]
+        imageInput?.parentElement?.scrollIntoView({ behavior: "smooth", block: "center" })
+        imageInput?.focus()
+        return
+      }
     }
 
     setIsAddingToCart(true)
-    let uploadedCustomImagePath = ""
+    const uploadedImagePaths = []
 
     try {
       const userId = await getCurrentUserId()
@@ -789,7 +832,23 @@ function ProductDetails() {
         ? await uploadCustomOrderImage({ file: customImageFile, userId })
         : null
 
-      uploadedCustomImagePath = uploadedCustomImage?.path || ""
+      if (uploadedCustomImage?.path) {
+        uploadedImagePaths.push(uploadedCustomImage.path)
+      }
+
+      const addOnImagePathsById = {}
+      for (const addon of selectedAddOns) {
+        if (addon.requires_image && addOnImageFiles[addon.id]) {
+          const uploadedAddOnImage = await uploadCustomOrderImage({
+            file: addOnImageFiles[addon.id],
+            userId,
+          })
+          if (uploadedAddOnImage?.path) {
+            uploadedImagePaths.push(uploadedAddOnImage.path)
+            addOnImagePathsById[addon.id] = uploadedAddOnImage.publicUrl
+          }
+        }
+      }
 
       const preparedAddOns = selectedAddOns.map((addon) => ({
         id: addon.id,
@@ -798,6 +857,7 @@ function ProductDetails() {
         text: addon.requires_text
           ? (addOnTexts[addon.id] || "").trim().slice(0, CUSTOM_BASE_TEXT_MAX_LENGTH)
           : null,
+        ...(addOnImagePathsById[addon.id] ? { image_url: addOnImagePathsById[addon.id] } : {}),
       }))
 
       await addItemToCart({
@@ -825,14 +885,17 @@ function ProductDetails() {
       setWhatsAppNumber("")
       setSelectedAddOnIds([])
       setAddOnTexts({})
+      revokePreviewUrls(addOnImagePreviewsRef.current)
+      setAddOnImageFiles({})
+      setAddOnImagePreviews({})
       setInvalidField("")
     } catch (error) {
-      if (uploadedCustomImagePath) {
-        try {
-          await deleteCustomOrderImage(uploadedCustomImagePath)
-        } catch (cleanupError) {
+      if (uploadedImagePaths.length > 0) {
+        await Promise.allSettled(
+          uploadedImagePaths.map((path) => deleteCustomOrderImage(path)),
+        ).catch((cleanupError) => {
           console.error("Custom upload cleanup error:", cleanupError)
-        }
+        })
       }
       console.error("Add to cart error:", error)
       setCartError(error.message || "We could not add this item to your cart.")
@@ -844,7 +907,9 @@ function ProductDetails() {
   const toggleAddOn = (addonId) => {
     setCartMessage("")
     setCartError("")
-    if (invalidField === `addon:${addonId}`) setInvalidField("")
+    if (invalidField === `addon:${addonId}` || invalidField === `addon-image:${addonId}`) {
+      setInvalidField("")
+    }
     setSelectedAddOnIds((current) => (
       current.includes(addonId)
         ? current.filter((id) => id !== addonId)
@@ -860,6 +925,56 @@ function ProductDetails() {
       ...current,
       [addonId]: value.slice(0, CUSTOM_BASE_TEXT_MAX_LENGTH),
     }))
+  }
+
+  const handleAddOnImageChange = (addonId, event) => {
+    const file = event.target.files?.[0]
+    setCartMessage("")
+    setCartError("")
+    if (invalidField === `addon-image:${addonId}`) setInvalidField("")
+
+    if (!file) {
+      clearAddOnImage(addonId)
+      return
+    }
+
+    const validationError = validateCustomImageFile(file)
+    if (validationError) {
+      clearAddOnImage(addonId)
+      setInvalidField(`addon-image:${addonId}`)
+      setCartError(validationError)
+      event.target.value = ""
+      return
+    }
+
+    const previousUrl = addOnImagePreviewsRef.current[addonId]
+    if (previousUrl) URL.revokeObjectURL(previousUrl)
+
+    const nextUrl = URL.createObjectURL(file)
+    setAddOnImageFiles((current) => ({ ...current, [addonId]: file }))
+    setAddOnImagePreviews((current) => ({ ...current, [addonId]: nextUrl }))
+  }
+
+  const clearAddOnImage = (addonId) => {
+    const previousUrl = addOnImagePreviewsRef.current[addonId]
+    if (previousUrl) URL.revokeObjectURL(previousUrl)
+
+    setAddOnImageFiles((current) => {
+      if (!(addonId in current)) return current
+      const next = { ...current }
+      delete next[addonId]
+      return next
+    })
+    setAddOnImagePreviews((current) => {
+      if (!(addonId in current)) return current
+      const next = { ...current }
+      delete next[addonId]
+      return next
+    })
+
+    if (addOnImageInputRefs.current[addonId]) {
+      addOnImageInputRefs.current[addonId].value = ""
+    }
   }
 
   const handleWhatsAppNumberChange = (event) => {
@@ -881,24 +996,12 @@ function ProductDetails() {
       return
     }
 
-    const fileType = String(file.type || "").toLowerCase()
-    const ext = String(file.name || "").split(".").pop()?.toLowerCase() || ""
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif"]
-    const allowedExts = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"]
-    if (!allowedTypes.includes(fileType) && !allowedExts.includes(ext)) {
+    const validationError = validateCustomImageFile(file)
+    if (validationError) {
       setCustomImageFile(null)
       setCustomImagePreview("")
       setInvalidField("customImage")
-      setCartError("Please upload a JPG, PNG, WEBP, GIF, or HEIC image file.")
-      event.target.value = ""
-      return
-    }
-
-    if (file.size > CUSTOM_IMAGE_MAX_BYTES) {
-      setCustomImageFile(null)
-      setCustomImagePreview("")
-      setInvalidField("customImage")
-      setCartError("Image must be 15MB or smaller.")
+      setCartError(validationError)
       event.target.value = ""
       return
     }
@@ -1281,8 +1384,14 @@ function ProductDetails() {
                     {availableAddOns.map((addon) => {
                       const isSelected = selectedAddOnIds.includes(addon.id)
                       const textValue = addOnTexts[addon.id] || ""
+                      const imageFile = addOnImageFiles[addon.id] || null
+                      const imagePreview = addOnImagePreviews[addon.id] || ""
                       const inputId = `${addOnFieldPrefix}-${addon.id}`
+                      const imageInputId = `${addOnFieldPrefix}-${addon.id}-image`
+                      const detailsId = `${addOnFieldPrefix}-${addon.id}-details`
+                      const hasDetails = addon.requires_text || addon.requires_image
                       const isInvalid = invalidField === `addon:${addon.id}`
+                      const isImageInvalid = invalidField === `addon-image:${addon.id}`
 
                       return (
                         <div className={`custom-addon-group ${isSelected ? "selected" : ""}`} key={addon.id}>
@@ -1291,33 +1400,95 @@ function ProductDetails() {
                               type="checkbox"
                               checked={isSelected}
                               onChange={() => toggleAddOn(addon.id)}
+                              aria-expanded={hasDetails ? isSelected : undefined}
+                              aria-controls={hasDetails && isSelected ? detailsId : undefined}
                             />
-                            <span>
-                              <strong>{addon.label}</strong>
+                            <span className="custom-base-option-content">
+                              <span className="custom-base-option-copy">
+                                <strong>{addon.label}</strong>
+                                {addon.description && (
+                                  <span className="custom-base-option-desc">{addon.description}</span>
+                                )}
+                              </span>
                               <small>{addon.price > 0 ? `+${formatCartPrice(addon.price)}` : "Free"}</small>
                             </span>
                           </label>
 
-                          {isSelected && addon.requires_text && (
-                            <label className="custom-base-text custom-addon-text-input" htmlFor={inputId}>
-                              <span>{addon.text_label || addon.label}</span>
-                              <input
-                                id={inputId}
-                                ref={(el) => {
-                                  addOnInputRefs.current[addon.id] = el
-                                }}
-                                type="text"
-                                value={textValue}
-                                onChange={(event) => handleAddOnTextChange(addon.id, event.target.value)}
-                                maxLength={CUSTOM_BASE_TEXT_MAX_LENGTH}
-                                placeholder={addon.text_placeholder || "Name or short message"}
-                                aria-invalid={isInvalid}
-                                aria-describedby={`${inputId}-count`}
-                              />
-                              <small id={`${inputId}-count`}>
-                                {textValue.length}/{CUSTOM_BASE_TEXT_MAX_LENGTH} characters
-                              </small>
-                            </label>
+                          {isSelected && hasDetails && (
+                            <div id={detailsId} className="custom-addon-details">
+                              {addon.requires_text && (
+                                <label className="custom-base-text custom-addon-text-input" htmlFor={inputId}>
+                                  <span>{addon.text_label || addon.label}</span>
+                                  <input
+                                    id={inputId}
+                                    ref={(el) => {
+                                      addOnInputRefs.current[addon.id] = el
+                                    }}
+                                    type="text"
+                                    value={textValue}
+                                    onChange={(event) => handleAddOnTextChange(addon.id, event.target.value)}
+                                    maxLength={CUSTOM_BASE_TEXT_MAX_LENGTH}
+                                    placeholder={addon.text_placeholder || "Name or short message"}
+                                    aria-invalid={isInvalid}
+                                    aria-describedby={`${inputId}-count`}
+                                    aria-required="true"
+                                  />
+                                  <small id={`${inputId}-count`}>
+                                    {textValue.length}/{CUSTOM_BASE_TEXT_MAX_LENGTH} characters
+                                  </small>
+                                </label>
+                              )}
+
+                              {addon.requires_image && (
+                                <div className="custom-addon-image-field">
+                                  <span className="custom-addon-image-heading">
+                                    {addon.image_label || `Upload photo for ${addon.label}`} <em aria-hidden="true">*</em>
+                                  </span>
+
+                                  {imagePreview ? (
+                                    <div className="custom-upload-preview">
+                                      <img src={imagePreview} alt={`Uploaded preview for ${addon.label}`} />
+                                      <div>
+                                        <strong>{imageFile?.name}</strong>
+                                        <span>{((imageFile?.size || 0) / (1024 * 1024)).toFixed(2)} MB</span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => clearAddOnImage(addon.id)}
+                                        aria-label={`Remove photo for ${addon.label}`}
+                                      >
+                                        <LuX aria-hidden="true" />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <label
+                                      className={`custom-upload-dropzone custom-addon-dropzone ${isImageInvalid ? "is-invalid" : ""}`}
+                                      htmlFor={imageInputId}
+                                    >
+                                      <LuImagePlus aria-hidden="true" />
+                                      <span>{addon.image_label || "Upload Photo"}</span>
+                                      <small id={`${imageInputId}-help`}>
+                                        {addon.image_placeholder || "PNG, JPG, WEBP, or HEIC up to 15MB"}
+                                      </small>
+                                    </label>
+                                  )}
+
+                                  <input
+                                    id={imageInputId}
+                                    ref={(el) => {
+                                      addOnImageInputRefs.current[addon.id] = el
+                                    }}
+                                    className="custom-upload-input"
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif"
+                                    aria-invalid={isImageInvalid}
+                                    aria-required="true"
+                                    aria-describedby={imagePreview ? undefined : `${imageInputId}-help`}
+                                    onChange={(event) => handleAddOnImageChange(addon.id, event)}
+                                  />
+                                </div>
+                              )}
+                            </div>
                           )}
                         </div>
                       )

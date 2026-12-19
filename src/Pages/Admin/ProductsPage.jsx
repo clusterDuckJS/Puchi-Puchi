@@ -85,17 +85,25 @@ const createBlankVariant = () => ({
 const createBlankAddOn = () => ({
   id: "",
   label: "",
+  description: "",
   priceRupees: "0",
   requires_text: false,
   text_label: "",
+  requires_image: false,
+  image_label: "",
+  image_placeholder: "",
 });
 
 const toFormAddOn = (addon) => ({
   id: addon.id || "",
   label: addon.label || "",
+  description: addon.description || "",
   priceRupees: Number(addon.price || 0) > 0 ? centsToRupees(addon.price) : "0",
   requires_text: Boolean(addon.requires_text),
   text_label: addon.text_label || "",
+  requires_image: Boolean(addon.requires_image),
+  image_label: addon.image_label || "",
+  image_placeholder: addon.image_placeholder || "",
 });
 
 const createBlankProductForm = () => ({
@@ -785,6 +793,18 @@ function ProductFormModal({
                         </button>
                       </div>
 
+                      <div className="admin-field">
+                        <label htmlFor={`addonDescription-${addonIndex}`}>Short description (optional)</label>
+                        <input
+                          id={`addonDescription-${addonIndex}`}
+                          type="text"
+                          maxLength={160}
+                          placeholder="e.g. A custom 5 cm mini figurine of your pet crafted alongside your main figure."
+                          value={addon.description || ""}
+                          onChange={(event) => onChangeAddOn(addonIndex, "description", event.target.value)}
+                        />
+                      </div>
+
                       <div className="admin-addon-card-options">
                         <label className={`admin-check admin-check-compact ${addon.requires_text ? "is-checked" : ""}`}>
                           <input
@@ -807,6 +827,33 @@ function ProductFormModal({
                               value={addon.text_label}
                               placeholder="Text input prompt (e.g. Name plate text)"
                               onChange={(event) => onChangeAddOn(addonIndex, "text_label", event.target.value)}
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="admin-addon-card-options">
+                        <label className={`admin-check admin-check-compact ${addon.requires_image ? "is-checked" : ""}`}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(addon.requires_image)}
+                            onChange={(event) => onChangeAddOn(addonIndex, "requires_image", event.target.checked)}
+                          />
+                          <span>Ask shopper for a reference photo</span>
+                        </label>
+
+                        {addon.requires_image && (
+                          <div className="admin-addon-text-prompt">
+                            <label htmlFor={`addonImageLabel-${addonIndex}`} className="visually-hidden">
+                              Photo upload prompt
+                            </label>
+                            <input
+                              id={`addonImageLabel-${addonIndex}`}
+                              type="text"
+                              maxLength={60}
+                              value={addon.image_label || ""}
+                              placeholder="Photo upload prompt (e.g. Upload your pet's photo)"
+                              onChange={(event) => onChangeAddOn(addonIndex, "image_label", event.target.value)}
                             />
                           </div>
                         )}
@@ -1678,13 +1725,22 @@ function ProductsPage() {
       usedAddOnIds.add(uniqueId);
 
       const requiresText = Boolean(rawAddon.requires_text);
+      const requiresImage = Boolean(rawAddon.requires_image);
       normalizedAddOns.push({
         id: uniqueId,
         label: label.slice(0, 80),
+        description: String(rawAddon.description || "").trim().slice(0, 160),
         price: priceCents,
         requires_text: requiresText,
         text_label: requiresText ? (String(rawAddon.text_label || "").trim().slice(0, 60) || `${label} text`) : "",
         text_placeholder: requiresText ? "Name or short message" : "",
+        requires_image: requiresImage,
+        image_label: requiresImage
+          ? (String(rawAddon.image_label || "").trim().slice(0, 60) || `Upload photo for ${label}`.slice(0, 60))
+          : "",
+        image_placeholder: requiresImage
+          ? (String(rawAddon.image_placeholder || "").trim().slice(0, 100) || "PNG, JPG, WEBP, or HEIC up to 15MB")
+          : "",
       });
     }
 

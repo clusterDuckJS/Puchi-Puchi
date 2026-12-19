@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { NavLink, useNavigate } from "react-router-dom"
 import {
   LuArrowLeft,
@@ -386,11 +386,20 @@ function Cart() {
                             <span className="cart-custom-base">WhatsApp preview: {customUpload.whatsapp_number}</span>
                           )}
                           {selectedAddOns.map((addon, idx) => (
-                            <span className="cart-custom-base" key={`${addon.id || addon.label}-${idx}`}>
-                              {addon.label}
-                              {addon.text ? `: ${addon.text}` : ""}
-                              {addon.price > 0 ? ` (+${formatCartPrice(addon.price)})` : " (Free)"}
-                            </span>
+                            <Fragment key={`${addon.id || addon.label}-${idx}`}>
+                              <span className="cart-custom-base">
+                                {addon.label}
+                                {addon.text ? `: ${addon.text}` : ""}
+                                {addon.price > 0 ? ` (+${formatCartPrice(addon.price)})` : " (Free)"}
+                              </span>
+                              {addon.image_url && (
+                                <CustomReferenceLink
+                                  className="cart-custom-reference"
+                                  value={addon.image_url}
+                                  label={`View photo (${addon.label})`}
+                                />
+                              )}
+                            </Fragment>
                           ))}
                           <p>{formatCartPrice(item.price)}</p>
 

@@ -266,12 +266,16 @@ export const addItemToCart = async ({
   const normalizedWhatsAppNumber = whatsappNumber.trim().slice(0, 32)
   const normalizedAddOns = (Array.isArray(selectedAddOns) ? selectedAddOns : [])
     .filter((addon) => addon && (addon.id || addon.label))
-    .map((addon) => ({
-      id: String(addon.id || ""),
-      label: String(addon.label || "Add-on").trim().slice(0, 80),
-      price: Math.max(0, Math.round(Number(addon.price) || 0)),
-      text: addon.text ? String(addon.text).trim().slice(0, 40) : null,
-    }))
+    .map((addon) => {
+      const imageUrl = addon.image_url ? String(addon.image_url).trim().slice(0, 2048) : ""
+      return {
+        id: String(addon.id || ""),
+        label: String(addon.label || "Add-on").trim().slice(0, 80),
+        price: Math.max(0, Math.round(Number(addon.price) || 0)),
+        text: addon.text ? String(addon.text).trim().slice(0, 40) : null,
+        ...(imageUrl ? { image_url: imageUrl } : {}),
+      }
+    })
 
   const hasDynamicAddOns = normalizedAddOns.length > 0
   const textAddOn = normalizedAddOns.find((addon) => Boolean(addon.text))
@@ -447,12 +451,23 @@ export const deleteCustomOrderImage = async (pathOrUrl) => {
 const getOrderItemCustomUploadPaths = async (itemId) => {
   const { data: uploads } = await supabase
     .from("custom_uploads")
-    .select("image_url")
+    .select("image_url, selected_add_ons")
     .eq("order_item_id", itemId)
 
-  return (uploads || [])
-    .map((row) => extractCustomUploadPath(row.image_url))
-    .filter(Boolean)
+  const paths = new Set()
+  for (const row of uploads || []) {
+    const mainPath = extractCustomUploadPath(row.image_url)
+    if (mainPath) paths.add(mainPath)
+
+    if (Array.isArray(row.selected_add_ons)) {
+      for (const addon of row.selected_add_ons) {
+        const addOnPath = extractCustomUploadPath(addon?.image_url)
+        if (addOnPath) paths.add(addOnPath)
+      }
+    }
+  }
+
+  return Array.from(paths)
 }
 
 const removeCustomUploadPaths = async (paths) => {
