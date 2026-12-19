@@ -25,8 +25,8 @@ export {
 
 export const STORE_SETTINGS_UPDATED_EVENT = "puchi-store-settings-updated";
 const STORE_SETTINGS_CACHE_KEY = "puchi-store-settings-v4";
-const STORE_SETTINGS_TTL_MS = 10 * 1000;
-const FOCUS_REFRESH_THROTTLE_MS = 3000;
+const STORE_SETTINGS_TTL_MS = 60 * 1000;
+const FOCUS_REFRESH_THROTTLE_MS = 30 * 1000;
 const REQUEST_TIMEOUT_MS = 10000;
 
 const getStorage = () => {

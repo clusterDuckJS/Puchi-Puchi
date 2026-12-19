@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { LuHeart, LuLogOut, LuMenu, LuSearch, LuShoppingBag, LuUser, LuX } from "react-icons/lu";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import LOGO from "../../assets/puchi_logo_tran.svg";
-import { CART_UPDATED_EVENT, getCartItemCount } from "../../utils/cart";
+import { CART_SYNC_PING_KEY, CART_UPDATED_EVENT, getCartItemCount } from "../../utils/cart";
 import { getGuestCartCount, GUEST_CART_STORAGE_KEY } from "../../utils/guestCart";
 import { useStoreSettings } from "../../utils/storeSettings";
 import { supabase } from "../../utils/supabase";
@@ -43,12 +43,15 @@ function Header({ profile, user }) {
 
     let isCurrent = true;
 
+    let lastFetchedAt = 0;
+
     const refreshCartCount = async () => {
       if (!user?.id) {
         setCartCount(getGuestCartCount());
         return;
       }
 
+      lastFetchedAt = Date.now();
       try {
         const count = await getCartItemCount(user.id);
 
@@ -65,7 +68,13 @@ function Header({ profile, user }) {
     };
 
     const handleStorage = (event) => {
-      if (!user?.id && event.key === GUEST_CART_STORAGE_KEY) {
+      if (event.key === CART_SYNC_PING_KEY || (!user?.id && event.key === GUEST_CART_STORAGE_KEY)) {
+        refreshCartCount();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible" && user?.id && Date.now() - lastFetchedAt > 15000) {
         refreshCartCount();
       }
     };
@@ -73,31 +82,13 @@ function Header({ profile, user }) {
     refreshCartCount();
     window.addEventListener(CART_UPDATED_EVENT, refreshCartCount);
     window.addEventListener("storage", handleStorage);
-
-    const channel = user?.id
-      ? supabase
-        .channel(`header-cart-${user.id}`)
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: "orders",
-            filter: `user_id=eq.${user.id}`,
-          },
-          refreshCartCount,
-        )
-        .subscribe()
-      : null;
+    document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
       isCurrent = false;
       window.removeEventListener(CART_UPDATED_EVENT, refreshCartCount);
       window.removeEventListener("storage", handleStorage);
-
-      if (channel) {
-        supabase.removeChannel(channel);
-      }
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [storePaused, user?.id]);
 

@@ -5,6 +5,7 @@ import { fetchStoreSettings } from "./storeSettings"
 import { supabase } from "./supabase"
 
 export const CART_UPDATED_EVENT = "puchi-cart-updated"
+export const CART_SYNC_PING_KEY = "puchi-cart-ping"
 export const CUSTOM_NOTES_MAX_LENGTH = 500
 export const CUSTOM_BASE_FEE = 10000
 export const GIFT_BOX_FEE = 15000
@@ -33,6 +34,11 @@ export const parseCartListField = parseListField
 export const notifyCartUpdated = () => {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(CART_UPDATED_EVENT))
+    try {
+      window.localStorage.setItem(CART_SYNC_PING_KEY, String(Date.now()))
+    } catch {
+      // Ignore storage quota errors.
+    }
   }
 }
 

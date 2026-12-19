@@ -372,28 +372,6 @@ function OrdersPage() {
           fetchOrders({ silent: true });
         },
       )
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "order_items",
-        },
-        () => {
-          fetchOrders({ silent: true });
-        },
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "custom_uploads",
-        },
-        () => {
-          fetchOrders({ silent: true });
-        },
-      )
       .subscribe();
 
     return () => {
