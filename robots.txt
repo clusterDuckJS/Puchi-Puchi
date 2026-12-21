@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /cart
+Disallow: /profile
+Disallow: /payment-status
+
+Sitemap: https://puchipuchi.in/sitemap.xml

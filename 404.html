@@ -3,14 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Puchi Puchi</title>
+    <title>Page Not Found | Puchi Puchi</title>
+    <meta name="robots" content="noindex,nofollow" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
     <script>
-      sessionStorage.setItem(
-        "spa-redirect",
-        window.location.pathname + window.location.search + window.location.hash
-      );
-      window.location.replace("/");
+      (function () {
+        var path = window.location.pathname || "/";
+        if (path.indexOf("/admin/") === 0 || path.indexOf("/product/") === 0) {
+          sessionStorage.setItem(
+            "spa-redirect",
+            path + window.location.search + window.location.hash
+          );
+          window.location.replace("/");
+        }
+      })();
     </script>
   </head>
-  <body></body>
+  <body style="font-family:system-ui,sans-serif;background:#fff5f8;color:#4a2932;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center;">
+    <main>
+      <h1 style="font-size:2rem;margin-bottom:0.75rem;">Page not found</h1>
+      <p style="color:#6e4d57;margin-bottom:1.5rem;">We couldn't find that page on Puchi Puchi.</p>
+      <p>
+        <a href="/shop" style="color:#c23868;font-weight:700;margin-right:16px;">Browse Shop</a>
+        <a href="/" style="color:#4a2932;font-weight:700;">Back to Home</a>
+      </p>
+    </main>
+  </body>
 </html>
