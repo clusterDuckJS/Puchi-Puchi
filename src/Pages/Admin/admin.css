@@ -708,6 +708,7 @@
 
 .admin-gallery-upload,
 .admin-file-upload-button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -716,12 +717,21 @@
   user-select: none;
 }
 
+.admin-gallery-upload:has(input:focus-visible),
+.admin-file-upload-button:has(input:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 .admin-gallery-upload input,
 .admin-file-upload-button input,
 .admin-product-modal .admin-file-upload-button input {
   position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
   width: 1px;
   height: 1px;
+  min-height: 0;
   margin: 0;
   padding: 0;
   border: 0;

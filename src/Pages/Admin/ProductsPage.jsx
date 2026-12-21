@@ -865,18 +865,17 @@ function ProductFormModal({
 
                       <div className="admin-field">
                         <label htmlFor={`addonPreviewUrl-${addonIndex}`}>Preview image (optional)</label>
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+                        <div className="admin-addon-preview-row">
                           {addon.preview_image_url && (
                             <img
                               src={addon.preview_image_url}
                               alt=""
-                              style={{ width: "2.75rem", height: "2.75rem", borderRadius: "0.5rem", objectFit: "cover", border: "1px solid #ecc0cf" }}
+                              className="admin-addon-preview-thumb"
                             />
                           )}
                           <input
                             id={`addonPreviewUrl-${addonIndex}`}
                             type="url"
-                            style={{ flex: "1 1 12rem", minWidth: 0 }}
                             placeholder="https://... or upload a sample image"
                             value={addon.preview_image_url || ""}
                             onChange={(event) => onChangeAddOn(addonIndex, "preview_image_url", event.target.value)}

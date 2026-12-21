@@ -3427,6 +3427,7 @@ dialog.admin-product-dialog {
 }
 
 .admin-product-modal-header {
+  flex: 0 0 auto;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -3449,6 +3450,9 @@ dialog.admin-product-dialog {
 }
 
 .admin-product-modal-layout {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.85fr);
   gap: 1.35rem;
@@ -3688,6 +3692,36 @@ dialog.admin-product-dialog {
   border-radius: 10px;
   background: #fff5f8;
   font-size: 0.82rem;
+}
+
+.admin-addon-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.admin-addon-preview-thumb {
+  flex: 0 0 auto;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  border: 1px solid #ecc0cf;
+  background: #fff5f8;
+}
+
+.admin-addon-preview-row input[type="url"] {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.admin-addon-preview-row .admin-file-upload-button.is-compact {
+  flex: 0 0 auto;
+  min-height: 42px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 12px;
+  font-size: 0.8rem;
 }
 
 @media screen and (max-width: 680px) {
@@ -4009,6 +4043,7 @@ dialog.admin-product-dialog {
 }
 
 .admin-product-modal-footer {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
