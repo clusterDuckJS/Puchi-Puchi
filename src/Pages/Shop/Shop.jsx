@@ -1,7 +1,10 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { LuSearch, LuX } from 'react-icons/lu'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import ProductCard from '../../Components/ProductCard/ProductCard'
+import SeoHead from '../../Components/SeoHead/SeoHead'
+import { buildBreadcrumbSchema, buildItemListSchema } from '../../utils/seo'
+import { getCategoryBySlug, matchesCategorySlug, STORE_CATEGORIES } from '../../utils/seoData'
 import { fetchActiveProducts, fetchReviewSummaries } from '../../utils/catalogCache'
 import { getLowestVariantPrice, isCustomProduct, isProductAvailable, parseListField } from '../../utils/products'
 import { isTimeoutError } from '../../utils/request'
@@ -39,6 +42,9 @@ const formatCategory = (category) => {
 
 function Shop() {
   const navigate = useNavigate()
+  const { categorySlug } = useParams()
+  const activeCategoryPage = categorySlug ? getCategoryBySlug(categorySlug) : null
+  const isUnknownCategorySlug = Boolean(categorySlug && !activeCategoryPage)
   const [searchParams, setSearchParams] = useSearchParams()
   const searchTerm = searchParams.get('search')?.trim() || ''
   const selectedCategory = normalizeCategory(searchParams.get('category')) || 'all'
@@ -183,7 +189,11 @@ function Shop() {
     const normalizedSearchTerm = searchTerm.toLowerCase()
 
     const filtered = products.filter((product) => {
-      const matchesCategory = selectedCategory === 'all' || (
+      if (activeCategoryPage && !matchesCategorySlug(product, activeCategoryPage.slug)) {
+        return false
+      }
+
+      const matchesCategory = activeCategoryPage || selectedCategory === 'all' || (
         getProductCategories(product).some((category) => normalizeCategory(category) === selectedCategory)
       )
 
@@ -217,7 +227,7 @@ function Shop() {
     }
 
     return filtered
-  }, [products, selectedCategory, searchTerm, inStockOnly, activeCollectionFilter, sortOrder, storeSettings])
+  }, [products, activeCategoryPage, selectedCategory, searchTerm, inStockOnly, activeCollectionFilter, sortOrder, storeSettings])
 
   const visibleProducts = filteredProducts.slice(0, visibleCount)
   const hasMoreProducts = visibleProducts.length < filteredProducts.length
@@ -284,13 +294,84 @@ function Shop() {
     }
   }, [loading, errorMessage, filteredProducts, selectedCategory, activeCollectionFilter, sortOrder, inStockOnly, searchTerm])
 
+  const canonicalPath = activeCategoryPage ? `/shop/${activeCategoryPage.slug}` : '/shop'
+  const pageTitle = activeCategoryPage
+    ? activeCategoryPage.title
+    : 'Shop Handmade Chibi & Custom Resin Figurines | Puchi Puchi'
+  const pageDescription = activeCategoryPage
+    ? activeCategoryPage.description
+    : 'Browse handcrafted chibi figurines, custom couple minis from photos, 3D-printed chess sets, keychains, and collectibles made in Kollam, Kerala. Free delivery ₹1,000+.'
+  const pageHeading = activeCategoryPage
+    ? activeCategoryPage.h1
+    : 'Handmade Chibi & Custom Resin Figurines'
+  const pageIntro = activeCategoryPage
+    ? activeCategoryPage.intro
+    : 'Browse our adorable chibi figurines, custom photo gifts, and 3D-printed resin collectibles.'
+  const hasNoindexParams = Boolean(searchTerm || sortOrder !== 'newest' || inStockOnly)
+
+  const shopJsonLd = useMemo(() => {
+    if (isUnknownCategorySlug) return null
+    const list = [
+      buildItemListSchema({
+        name: activeCategoryPage ? activeCategoryPage.h1 : 'All Figurines',
+        url: canonicalPath,
+        products: filteredProducts,
+      }),
+      buildBreadcrumbSchema([
+        { name: 'Home', url: '/' },
+        { name: 'Shop', url: '/shop' },
+        ...(activeCategoryPage ? [{ name: activeCategoryPage.label, url: canonicalPath }] : []),
+      ]),
+    ]
+    return list
+  }, [activeCategoryPage, canonicalPath, filteredProducts, isUnknownCategorySlug])
+
+  if (isUnknownCategorySlug) {
+    return (
+      <main className="shop-page">
+        <SeoHead
+          title="Category Not Found | Puchi Puchi"
+          description="We could not find that figurine category."
+          canonicalPath="/shop"
+          noindex
+        />
+        <section className="shop-hero">
+          <h1 className="bold-800 center">Category not found</h1>
+          <p className="center">Explore all our handcrafted figurines or pick a category below.</p>
+          <div className="shop-filter-row">
+            <Link to="/shop" className="shop-filter-pill active">All Figurines</Link>
+            {STORE_CATEGORIES.map((category) => (
+              <Link key={category.slug} to={`/shop/${category.slug}`} className="shop-filter-pill">
+                {category.label}
+              </Link>
+            ))}
+          </div>
+        </section>
+      </main>
+    )
+  }
+
   return (
     <main className="shop-page">
+      <SeoHead
+        title={pageTitle}
+        description={pageDescription}
+        canonicalPath={canonicalPath}
+        robots={hasNoindexParams ? 'noindex,follow' : null}
+        jsonLd={shopJsonLd}
+      />
       <section className="shop-hero">
-        <h1 className="bold-800 center">Our Collection</h1>
-        <p className="center">
-          Browse our adorable chibi figurines and find your perfect companion.
-        </p>
+        {activeCategoryPage && (
+          <nav className="shop-breadcrumb" aria-label="Breadcrumb">
+            <Link to="/">Home</Link>
+            <span aria-hidden="true">/</span>
+            <Link to="/shop">Shop</Link>
+            <span aria-hidden="true">/</span>
+            <span>{activeCategoryPage.label}</span>
+          </nav>
+        )}
+        <h1 className="bold-800 center">{pageHeading}</h1>
+        <p className="center">{pageIntro}</p>
 
         <search className="shop-search-wrap" aria-label="Search collection">
           <form className="shop-search-form" onSubmit={handleSearchSubmit}>
@@ -329,17 +410,22 @@ function Shop() {
 
       <section className="shop-collection" aria-label="Product collection">
         <div className="shop-filter-scroll-wrap">
-          <div className="shop-filter-row" role="group" aria-label="Filter products by category or collection">
-            {categories.length > 1 && categories.map((category) => (
-              <button
-                key={category.key}
-                type="button"
-                aria-pressed={selectedCategory === category.key}
-                className={`shop-filter-pill ${selectedCategory === category.key ? 'active' : ''}`}
-                onClick={() => updateFilterParam('category', category.key)}
+          <nav className="shop-filter-row" aria-label="Browse product categories">
+            <NavLink
+              to="/shop"
+              end
+              className={`shop-filter-pill ${!activeCategoryPage && selectedCategory === 'all' ? 'active' : ''}`}
+            >
+              All
+            </NavLink>
+            {STORE_CATEGORIES.map((category) => (
+              <NavLink
+                key={category.slug}
+                to={`/shop/${category.slug}`}
+                className={`shop-filter-pill ${activeCategoryPage?.slug === category.slug ? 'active' : ''}`}
               >
                 {category.label}
-              </button>
+              </NavLink>
             ))}
 
             <span className="shop-filter-divider" aria-hidden="true" />
@@ -358,7 +444,22 @@ function Shop() {
                 </button>
               )
             })}
-          </div>
+          </nav>
+          {categories.length > 2 && !activeCategoryPage && (
+            <div className="shop-filter-row shop-subfilter-row" role="group" aria-label="Filter products by tag">
+              {categories.filter((c) => c.key !== 'all').map((category) => (
+                <button
+                  key={category.key}
+                  type="button"
+                  aria-pressed={selectedCategory === category.key}
+                  className={`shop-filter-pill is-tag ${selectedCategory === category.key ? 'active' : ''}`}
+                  onClick={() => updateFilterParam('category', category.key)}
+                >
+                  {category.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {activeChips.length > 0 && (

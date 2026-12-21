@@ -17,6 +17,7 @@ import {
   LuX,
 } from "react-icons/lu";
 import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import SeoHead from "../../Components/SeoHead/SeoHead";
 import { updateStoreSettings, useStoreSettings } from "../../utils/storeSettings";
 import { supabase } from "../../utils/supabase";
 import { getGaInstrumentationStatus } from "./gaClient";
@@ -106,6 +107,12 @@ function Admin() {
 
   return (
     <div className={`admin-shell ${isSidebarCollapsed ? "admin-shell-sidebar-collapsed" : ""}`}>
+      <SeoHead
+        title="Admin | Puchi Puchi"
+        description="Puchi Puchi admin dashboard."
+        canonicalPath="/admin"
+        noindex
+      />
       <a href="#admin-main-heading" className="admin-skip-link visually-hidden">
         Skip to dashboard content
       </a>

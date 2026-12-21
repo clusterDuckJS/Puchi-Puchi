@@ -1,8 +1,29 @@
 import { useCallback, useEffect, useState } from "react";
 import { LuChevronLeft, LuChevronRight, LuImage, LuX } from "react-icons/lu";
+import SeoHead from "../../Components/SeoHead/SeoHead";
 import { fetchGalleryImages } from "../../utils/catalogCache";
 import { isTimeoutError } from "../../utils/request";
+import { buildBreadcrumbSchema } from "../../utils/seo";
 import "./gallery.css";
+
+const GALLERY_BREADCRUMBS = buildBreadcrumbSchema([
+  { name: "Home", url: "/" },
+  { name: "Gallery", url: "/gallery" },
+]);
+
+const getGalleryAlt = (name = "", index = 0) => {
+  const base = String(name)
+    .replace(/\.[^.]+$/, "")
+    .replace(/^\d{10,}-/, "")
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "")
+    .replace(/[-_]+/g, " ")
+    .trim();
+
+  if (base.length >= 3) {
+    return `${base} — handmade Puchi Puchi resin figurine`;
+  }
+  return `Finished handmade Puchi Puchi custom resin figurine from Kollam studio #${index + 1}`;
+};
 
 function Gallery() {
   const [images, setImages] = useState([]);
@@ -18,7 +39,7 @@ function Gallery() {
       setErrorMessage("");
 
       try {
-        const galleryImages = await fetchGalleryImages({ forceRefresh: true });
+        const galleryImages = await fetchGalleryImages();
         if (!isCurrent) return;
         setImages(galleryImages);
       } catch (error) {
@@ -82,6 +103,13 @@ function Gallery() {
 
   return (
     <main className="gallery-page">
+      <SeoHead
+        title="Gallery | Finished Custom Figurines & Creations | Puchi Puchi"
+        description="See finished custom chibi figurines, personalized gifts, pet busts, and resin collectibles crafted at the Puchi Puchi studio in Kollam, Kerala."
+        canonicalPath="/gallery"
+        jsonLd={GALLERY_BREADCRUMBS}
+      />
+
       <section className="gallery-hero">
         <small className="tag color-primary bold-700">Puchi Moments</small>
         <h1 className="bold-800 center">Gallery</h1>
@@ -123,7 +151,9 @@ function Gallery() {
                 >
                   <img
                     src={image.url}
-                    alt={`Handmade Puchi Puchi figurine showcase ${index + 1}`}
+                    alt={getGalleryAlt(image.name, index)}
+                    width="600"
+                    height="600"
                     loading="lazy"
                     decoding="async"
                   />
@@ -165,7 +195,7 @@ function Gallery() {
 
             <img
               src={activeImage.url}
-              alt={`Handmade Puchi Puchi figurine showcase ${selectedIndex + 1}`}
+              alt={getGalleryAlt(activeImage.name, selectedIndex)}
             />
 
             {images.length > 1 && (

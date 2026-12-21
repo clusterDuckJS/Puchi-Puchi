@@ -60,6 +60,22 @@ section {
   border-radius: 1.2rem;
 }
 
+.store-paused-banner {
+  padding: 0.75rem 1.25rem;
+  background: #4f313b;
+  color: #fff8f4;
+  font-size: 0.92rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.store-paused-banner a {
+  color: #ffd0de;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 0.16rem;
+}
+
 .tag-btn {
   padding: 6px 12px;
   border-radius: 999px;

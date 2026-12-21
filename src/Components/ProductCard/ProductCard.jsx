@@ -90,6 +90,8 @@ function ProductCard({
       <img
         src={image}
         alt={product.name}
+        width="600"
+        height="600"
         className={`product-image${secondaryImage ? " has-hover-image" : ""}`}
         loading={eager ? "eager" : "lazy"}
         decoding="async"
@@ -99,6 +101,8 @@ function ProductCard({
           src={secondaryImage}
           alt=""
           aria-hidden="true"
+          width="600"
+          height="600"
           className="product-image product-image-secondary"
           loading="lazy"
           decoding="async"
@@ -175,7 +179,7 @@ function ProductCard({
           )}
         </div>
 
-        <h6 className="bold-700 product-card-title">
+        <h3 className="bold-700 product-card-title">
           {productPath ? (
             <NavLink to={productPath} className="product-card-title-link">
               {product.name}
@@ -183,12 +187,12 @@ function ProductCard({
           ) : (
             product.name
           )}
-        </h6>
+        </h3>
 
         <div className="product-card-price-row">
-          <h5 className="text-primary bold-700">
+          <p className="product-card-price text-primary bold-700">
             {activeVariants.length > 1 ? `From ${formattedPrice}` : formattedPrice}
-          </h5>
+          </p>
           {hasDiscount && (
             <s className="product-card-original-price">{formattedRegularPrice}</s>
           )}

@@ -53,6 +53,19 @@ import {
   buildUnifiedCustomers,
   computeReviewAnalytics,
 } from "../Pages/Admin/crmMetrics.js";
+import {
+  buildFaqSchema,
+  buildProductDescription,
+  buildProductSchema,
+  formatJsonLd,
+  plainText,
+  truncateMetaDescription,
+} from "./seo.js";
+import {
+  FAQ_DATA,
+  getCategoryPath,
+  matchesCategorySlug,
+} from "./seoData.js";
 
 test("parseListField handles arrays, comma-separated strings, and empty values", () => {
   assert.deepEqual(parseListField([" Anime ", "", "Chibi"]), ["Anime", "Chibi"]);
@@ -633,4 +646,78 @@ test("QA regression guards: discount ceiling, GA zero-discount fallback, priorit
 
   // richText blocks protocol-relative URLs when stripping/sanitizing (verified via no-DOM path)
   assert.equal(sanitizeRichText('<img src="//evil.com/x.png">'), "");
+});
+
+test("SEO helpers prevent null descriptions, escape JSON-LD, map categories, and build valid Product/FAQ schemas", () => {
+  // Null / undefined never turn into literal "null"
+  assert.equal(plainText(null), "");
+  assert.equal(plainText(undefined), "");
+  assert.equal(plainText("<p>Hello <b>World</b></p>"), "Hello World");
+
+  // Truncation stays on word boundary without cutting mid-word
+  const longDesc = "Handcrafted personalized chibi resin figurine made in Kollam Kerala with a clear WhatsApp preview and UV resistant clear coat for lasting color and desk charm.";
+  const truncated = truncateMetaDescription(longDesc, 100);
+  assert.ok(truncated.length <= 100);
+  assert.ok(truncated.endsWith("…"));
+
+  // Product with null SQL description synthesizes a real fallback description
+  const fallbackDesc = buildProductDescription({
+    name: "Personalized Funko Pop (Couple)",
+    description: null,
+    categories: ["Made Just for You"],
+    is_custom: true,
+    product_variants: [{ price: 99900, is_active: true }],
+  });
+  assert.ok(!fallbackDesc.toLowerCase().includes("null"));
+  assert.match(fallbackDesc, /Personalized Funko Pop \(Couple\)/);
+  assert.match(fallbackDesc, /999/);
+
+  // Category mapping & matching
+  assert.equal(getCategoryPath("Made Just for You"), "/shop/custom-figurines");
+  assert.equal(getCategoryPath("chess"), "/shop/chess-sets");
+  assert.equal(matchesCategorySlug({ categories: ["chess"] }, "chess-sets"), true);
+  assert.equal(matchesCategorySlug({ is_custom: true, categories: ["Keychains"] }, "custom-figurines"), true);
+
+  // JSON-LD script breakout characters are escaped
+  assert.ok(!formatJsonLd({ text: "</script>" }).includes("</script>"));
+
+  // Product schema converts paise to INR and only emits aggregateRating when real reviews exist
+  const schemaWithoutReviews = buildProductSchema({
+    product: {
+      id: "p1",
+      slug: "greg-the-chubby-crocodile",
+      name: "Greg the Chubby Crocodile",
+      description: "Cute handcrafted resin crocodile figurine.",
+      categories: ["Animals"],
+      product_variants: [{ id: "v1", name: "Standard", price: 39900, stock: 5, is_active: true }],
+    },
+  });
+  assert.equal(schemaWithoutReviews.offers.priceCurrency, "INR");
+  assert.equal(schemaWithoutReviews.offers.price, "399.00");
+  assert.equal(schemaWithoutReviews.offers.availability, "https://schema.org/InStock");
+  assert.equal(schemaWithoutReviews.offers.shippingDetails.shippingRate.value, 80);
+  assert.equal(schemaWithoutReviews.aggregateRating, undefined);
+
+  const schemaWithReviews = buildProductSchema({
+    product: {
+      id: "p2",
+      slug: "personalized-couple",
+      name: "Custom Couple",
+      is_custom: true,
+      product_variants: [
+        { id: "v1", name: "Small", price: 120000, is_active: true },
+        { id: "v2", name: "Large", price: 180000, is_active: true },
+      ],
+    },
+    reviews: [{ rating: 5, reviewer_first_name: "Anu", review_text: "Loved it!" }],
+  });
+  assert.equal(schemaWithReviews.offers["@type"], "AggregateOffer");
+  assert.equal(schemaWithReviews.offers.lowPrice, "1200.00");
+  assert.equal(schemaWithReviews.offers.highPrice, "1800.00");
+  assert.equal(schemaWithReviews.offers.offers[0].shippingDetails.shippingRate.value, 0);
+  assert.equal(schemaWithReviews.aggregateRating.reviewCount, 1);
+
+  const faqSchema = buildFaqSchema(FAQ_DATA, "5 working days");
+  assert.equal(faqSchema["@type"], "FAQPage");
+  assert.equal(faqSchema.mainEntity.length, 20);
 });

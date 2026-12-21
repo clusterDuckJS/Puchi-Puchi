@@ -17,6 +17,14 @@ import {
   useStoreSettings,
 } from '../../utils/storeSettings.js'
 import { useWishlistIds } from '../../utils/useWishlistIds.js'
+import SeoHead from '../../Components/SeoHead/SeoHead'
+import {
+  buildOrganizationSchema,
+  buildWebSiteSchema,
+  DEFAULT_DESCRIPTION,
+  DEFAULT_TITLE,
+} from '../../utils/seo'
+import { GUIDES, STORE_CATEGORIES } from '../../utils/seoData'
 import { Link, useNavigate } from 'react-router-dom'
 
 const AuthForm = lazy(() => import('../../Components/Auth/AuthForm'))
@@ -76,7 +84,7 @@ function Home() {
         fetchActiveProducts(),
         fetchReviewSummaries(),
         fetchRecentApprovedReviews({ limit: 3 }),
-        fetchGalleryImages({ forceRefresh: true }),
+        fetchGalleryImages(),
       ])
 
       if (!isCurrent) return
@@ -144,8 +152,19 @@ function Home() {
     return map
   }, [allProducts])
 
+  const homeJsonLd = useMemo(
+    () => [buildOrganizationSchema(), buildWebSiteSchema()],
+    [],
+  )
+
   return (
     <main className='container home'>
+      <SeoHead
+        title={DEFAULT_TITLE}
+        description={DEFAULT_DESCRIPTION}
+        canonicalPath="/"
+        jsonLd={homeJsonLd}
+      />
       <Hero showcaseProducts={showcaseProducts} customProductPath={customProductPath} />
 
       <div className="damage-guarantee-banner" aria-label="Transit damage replacement guarantee and free delivery">
@@ -153,7 +172,7 @@ function Home() {
           {Array.from({ length: 4 }).map((_, index) => (
             <span key={index} aria-hidden={index > 0 || undefined}>
               We pack with love, but accidents happen. Enjoy our 100% replacement guarantee for transit damage. (
-              <Link to="/faq#returns" tabIndex={index > 0 ? -1 : undefined}>T&amp;Cs apply</Link>) · Free delivery on orders above ₹999
+              <Link to="/return-policy" tabIndex={index > 0 ? -1 : undefined}>T&amp;Cs apply</Link>) · Free delivery on orders of ₹1,000 or more
             </span>
           ))}
         </div>
@@ -171,7 +190,7 @@ function Home() {
               <LuCamera aria-hidden="true" />
               <span>1</span>
             </div>
-            <h5 className='bold-700 center'>Upload Your Photo</h5>
+            <h3 className='bold-700 center'>Upload Your Photo</h3>
             <p className='center'>Easily upload your photo and place your order in just a few clicks.</p>
           </div>
 
@@ -180,7 +199,7 @@ function Home() {
               <LuWandSparkles aria-hidden="true" />
               <span>2</span>
             </div>
-            <h5 className='bold-700 center'>Preview &amp; Approve</h5>
+            <h3 className='bold-700 center'>Preview &amp; Approve</h3>
             <p className='center'>We create your custom design and send a preview on WhatsApp. Request changes until you love it.</p>
           </div>
 
@@ -189,7 +208,7 @@ function Home() {
               <LuBox aria-hidden="true" />
               <span>3</span>
             </div>
-            <h5 className='bold-700 center'>We Craft &amp; Ship</h5>
+            <h3 className='bold-700 center'>We Craft &amp; Ship</h3>
             <p className='center'>Once approved, we handcraft your figurine and dispatch it within {formatWorkingDaysLabel(dispatchDays)}.</p>
           </div>
         </div>
@@ -265,9 +284,9 @@ function Home() {
           </div>
         )}
 
-        <button className="view-all-btn" type="button" onClick={() => navigate("/shop")}>
+        <Link className="view-all-link" to="/shop">
           View All Products <LuArrowRight aria-hidden="true" />
-        </button>
+        </Link>
       </Section>
 
       {recentReviews.length > 0 && (
@@ -297,6 +316,8 @@ function Home() {
                     <img
                       src={String(review.review_image_url).trim()}
                       alt={`Photo shared by ${review.reviewer_first_name}`}
+                      width="480"
+                      height="480"
                       loading="lazy"
                       decoding="async"
                     />
@@ -326,9 +347,16 @@ function Home() {
           title="Fresh from the Workshop"
           description="A peek at handmade keepsakes and custom minis heading out to new homes.">
           <div className="gallery-preview-grid">
-            {galleryPreview.map((item) => (
-              <Link key={item.id} to="/gallery" className="gallery-preview-card" aria-label="View full gallery">
-                <img src={item.url} alt="" loading="lazy" decoding="async" />
+            {galleryPreview.map((item, index) => (
+              <Link key={item.id} to="/gallery" className="gallery-preview-card" aria-label={`View finished figurine photo ${index + 1} in gallery`}>
+                <img
+                  src={item.url}
+                  alt={`Handcrafted custom resin figurine finished in Kollam workshop #${index + 1}`}
+                  width="500"
+                  height="525"
+                  loading="lazy"
+                  decoding="async"
+                />
               </Link>
             ))}
           </div>
@@ -337,6 +365,27 @@ function Home() {
           </Link>
         </Section>
       )}
+
+      <Section
+        sectionClass="home-section explore-categories-section"
+        tag="Explore"
+        title="Shop by Category"
+        description="Find custom photo gifts, 3D-printed chess sets, keychains, and collectibles.">
+        <nav className="home-category-links" aria-label="Product categories">
+          {STORE_CATEGORIES.map((category) => (
+            <Link key={category.slug} to={`/shop/${category.slug}`} className="home-category-pill">
+              {category.label}
+            </Link>
+          ))}
+        </nav>
+        <nav className="home-guides-strip" aria-label="Helpful guides">
+          {GUIDES.slice(0, 3).map((guide) => (
+            <Link key={guide.slug} to={`/guides/${guide.slug}`} className="home-guide-link">
+              {guide.title}
+            </Link>
+          ))}
+        </nav>
+      </Section>
 
       <section className="home-section maker-section" aria-labelledby="maker-heading">
         <article className="maker-card">

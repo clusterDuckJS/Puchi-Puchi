@@ -13,6 +13,26 @@
     padding: 4.5rem max(2rem, calc((100vw - var(--container-max)) / 2 + 2rem)) 2rem;
 }
 
+.shop-breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    color: var(--color-text-soft);
+    font-size: 0.9rem;
+    font-weight: 700;
+}
+
+.shop-breadcrumb a {
+    color: var(--color-primary-text);
+    text-decoration: none;
+}
+
+.shop-breadcrumb a:hover {
+    text-decoration: underline;
+}
+
 .shop-hero h1 {
     color: #442632;
     font-size: clamp(2.4rem, 5vw, 3.9rem);
@@ -105,19 +125,34 @@
 }
 
 .shop-filter-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-height: 2.5rem;
     padding: 0.55rem 1.15rem;
     border: 2px solid #f1d8df;
+    border-radius: 999px;
     background: #fff8f4;
     color: #4f313b;
     font-size: 0.9rem;
     font-weight: 700;
+    text-decoration: none;
     box-shadow: 0 8px 20px rgb(221 95 137 / 7%);
     transition:
         transform 0.2s ease,
         border-color 0.2s ease,
         background 0.2s ease,
         color 0.2s ease;
+}
+
+.shop-subfilter-row {
+    margin-top: 0.65rem;
+}
+
+.shop-filter-pill.is-tag {
+    min-height: 2.1rem;
+    padding: 0.35rem 0.9rem;
+    font-size: 0.8rem;
 }
 
 .shop-filter-pill.is-collection {

@@ -29,6 +29,7 @@ import {
 } from "../../utils/guestCart"
 import { getFunctionErrorMessage, openCashfreeCheckout } from "../../utils/cashfree"
 import CustomReferenceLink from "../../Components/CustomReferenceLink/CustomReferenceLink"
+import SeoHead from "../../Components/SeoHead/SeoHead"
 import { getSelectedAddOnList, isCustomProduct, PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products"
 import { isTimeoutError, withRequestTimeout } from "../../utils/request"
 import {
@@ -122,7 +123,7 @@ function Cart() {
   const [selectedAddressId, setSelectedAddressId] = useState("")
   const [addressesLoading, setAddressesLoading] = useState(false)
   const [addressesError, setAddressesError] = useState("")
-  const { customDispatchWorkingDays: customDispatchDays } = useStoreSettings()
+  const { customDispatchWorkingDays: customDispatchDays, storePaused } = useStoreSettings()
   const hasTrackedCartViewRef = useRef(false)
 
   const loadCart = useCallback(async () => {
@@ -401,6 +402,12 @@ function Cart() {
 
   return (
     <main className="cart-page">
+      <SeoHead
+        title="Your Cart | Puchi Puchi"
+        description="Review your Puchi Puchi shopping cart."
+        canonicalPath="/cart"
+        noindex
+      />
       <section className="cart-section">
         <NavLink to="/shop" className="cart-back-link">
           <LuArrowLeft /> Continue Shopping
@@ -755,10 +762,19 @@ function Cart() {
                     className="primary cart-checkout-button"
                     type="button"
                     onClick={handleCheckout}
-                    disabled={isCheckingOut || !selectedAddressId}
+                    disabled={storePaused || isCheckingOut || !selectedAddressId}
                   >
-                    {isCheckingOut ? "Opening Checkout..." : "Proceed to Checkout"}
+                    {storePaused
+                      ? "Checkout Temporarily Paused"
+                      : isCheckingOut
+                        ? "Opening Checkout..."
+                        : "Proceed to Checkout"}
                   </button>
+                  {storePaused && (
+                    <p className="cart-checkout-address-message">
+                      New orders are temporarily paused while we finish current handmade pieces. Your cart is saved!
+                    </p>
+                  )}
                   {!addressesLoading && !addressesError && addresses.length === 0 && (
                     <p className="cart-checkout-address-message">
                       Add a delivery address before you proceed to checkout.

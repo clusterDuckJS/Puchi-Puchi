@@ -1,7 +1,8 @@
 import { Component, Suspense, useEffect, useRef, useState } from 'react';
 import Header from './Components/Header/Header'
-import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import Footer from './Components/Footer/Footer';
+import SeoHead from './Components/SeoHead/SeoHead';
 import { isChunkLoadError, lazyWithRetry } from './utils/lazyWithRetry';
 import { useStoreSettings } from './utils/storeSettings';
 import { trackPageView } from './utils/analytics';
@@ -63,6 +64,12 @@ class RouteErrorBoundary extends Component {
 function NotFoundPage() {
   return (
     <main className="route-loading">
+      <SeoHead
+        title="Page Not Found | Puchi Puchi"
+        description="We couldn't find that page on Puchi Puchi."
+        canonicalPath="/404"
+        noindex
+      />
       <div style={{ display: 'grid', gap: '0.9rem', justifyItems: 'center', textAlign: 'center', maxWidth: '30rem' }}>
         <h1 className="bold-800">Page not found</h1>
         <p style={{ color: '#8d6b75', fontWeight: 600 }}>
@@ -112,6 +119,9 @@ const About = lazyWithRetry(() => import('./Pages/About/About'));
 const Faq = lazyWithRetry(() => import('./Pages/Faq/Faq'));
 const Gallery = lazyWithRetry(() => import('./Pages/Gallery/Gallery'));
 const ProductDetails = lazyWithRetry(() => import('./Pages/ProductDetails/ProductDetails'));
+const PolicyPage = lazyWithRetry(() => import('./Pages/Policies/PolicyPage'));
+const GuidesIndex = lazyWithRetry(() => import('./Pages/Guides/GuidesIndex'));
+const GuidePage = lazyWithRetry(() => import('./Pages/Guides/GuidePage'));
 const AuthForm = lazyWithRetry(() => import('./Components/Auth/AuthForm'));
 const Profile = lazyWithRetry(() => import('./Pages/Profile/Profile'));
 const AdminLogin = lazyWithRetry(() => import('./Pages/Admin/AdminLogin'));
@@ -170,13 +180,10 @@ function App() {
 
   const navigate = useNavigate();
   const location = useLocation();
-  const { storePaused } = useStoreSettings();
+  const { storePaused, storeReopenDate } = useStoreSettings();
   const isAdminRoute = location.pathname.startsWith("/admin");
-  const isPausedLandingRoute = storePaused &&
-    !isAdminRoute &&
-    location.pathname !== "/profile" &&
-    location.pathname !== "/payment-status";
-  const showSiteChrome = !isAdminRoute && !isPausedLandingRoute;
+  const showSiteChrome = !isAdminRoute;
+  const hasReopenDate = Boolean(storeReopenDate && storeReopenDate.toLowerCase() !== "soon");
   const sessionUserId = session?.user?.id ?? null;
   const hasLoadedCurrentProfile = Boolean(sessionUserId && profile?.id === sessionUserId);
   const isCheckingAdminAccess = authLoading || Boolean(sessionUserId && profileLoading && !hasLoadedCurrentProfile);
@@ -349,48 +356,47 @@ function App() {
         />
       )}
 
+      {showSiteChrome && storePaused && (
+        <div className="store-paused-banner" role="status">
+          <span>
+            New orders are temporarily paused while we catch up on handmade pieces
+            {hasReopenDate ? ` — reopening ${storeReopenDate}. ` : " — reopening soon. "}
+            You can still browse our catalog or{" "}
+            <Link to="/profile">check your order status</Link>.
+          </span>
+        </div>
+      )}
+
       <RouteErrorBoundary resetKey={location.pathname}>
         <Suspense fallback={<PageLoading />}>
         <Routes>
-          {storePaused ? (
-            <>
-              <Route path="/" element={<Paused />} />
-              <Route path="/payment-status" element={<PaymentStatus />} />
-              <Route
-                path="/profile"
-                element={
-                  <ProfileRoute
-                    user={session?.user}
-                    profile={profile}
-                    onProfileUpdated={setProfile}
-                  />
-                }
+          <Route path="/" element={<Home />} />
+          <Route path="/paused" element={<Paused />} />
+          <Route path="/product/:productKey" element={<ProductDetails />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/shop" element={<Shop />} />
+          <Route path="/shop/:categorySlug" element={<Shop />} />
+          <Route path="/cart" element={<Cart />} />
+          <Route path="/payment-status" element={<PaymentStatus />} />
+          <Route path="/reviews/*" element={<Navigate to="/shop" replace />} />
+          <Route path="/gallery" element={<Gallery />} />
+          <Route path="/faq" element={<Faq />} />
+          <Route path="/guides" element={<GuidesIndex />} />
+          <Route path="/guides/:guideSlug" element={<GuidePage />} />
+          <Route path="/shipping-policy" element={<PolicyPage slugOverride="shipping-policy" />} />
+          <Route path="/return-policy" element={<PolicyPage slugOverride="return-policy" />} />
+          <Route path="/privacy-policy" element={<PolicyPage slugOverride="privacy-policy" />} />
+          <Route path="/terms" element={<PolicyPage slugOverride="terms" />} />
+          <Route
+            path="/profile"
+            element={
+              <ProfileRoute
+                user={session?.user}
+                profile={profile}
+                onProfileUpdated={setProfile}
               />
-            </>
-          ) : (
-            <>
-              <Route path="/" element={<Home />} />
-              <Route path="/product/:productKey" element={<ProductDetails />} />
-              <Route path="/about" element={<About />} />
-              <Route path="/shop" element={<Shop />} />
-              <Route path="/cart" element={<Cart />} />
-              <Route path="/payment-status" element={<PaymentStatus />} />
-              <Route path="/reviews/*" element={<Navigate to="/shop" replace />} />
-              <Route path="/gallery" element={<Gallery />} />
-              <Route path="/faq" element={<Faq />} />
-              <Route
-                path="/profile"
-                element={
-                  <ProfileRoute
-                    user={session?.user}
-                    profile={profile}
-                    onProfileUpdated={setProfile}
-                  />
-                }
-              />
-              <Route path="*" element={<NotFoundPage />} />
-            </>
-          )}
+            }
+          />
           <Route
             path="/admin/login"
             element={
@@ -419,7 +425,7 @@ function App() {
               )
             }
           />
-          {storePaused && <Route path="*" element={<Paused />} />}
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
         </Suspense>
       </RouteErrorBoundary>

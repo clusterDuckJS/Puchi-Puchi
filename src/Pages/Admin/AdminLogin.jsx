@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FcGoogle } from "react-icons/fc";
 import { LuLock, LuShieldCheck } from "react-icons/lu";
 import { useNavigate } from "react-router-dom";
+import SeoHead from "../../Components/SeoHead/SeoHead";
 import { supabase } from "../../utils/supabase";
 import "./admin.css";
 
@@ -134,6 +135,12 @@ function AdminLogin() {
 
   return (
     <main className="admin-login-page">
+      <SeoHead
+        title="Admin Login | Puchi Puchi"
+        description="Puchi Puchi admin login."
+        canonicalPath="/admin/login"
+        noindex
+      />
       <form className="admin-login-panel" onSubmit={handleSubmit}>
         <div className="admin-login-header">
           <span className="admin-login-icon">

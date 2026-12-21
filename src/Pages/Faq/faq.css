@@ -50,18 +50,29 @@
 }
 
 .faq-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
     min-height: 3.25rem;
     padding: 0.75rem 1rem;
     border: 1px solid #f0c6d3;
+    border-radius: 999px;
     background: rgb(255 250 253 / 80%);
     color: #7a5a64;
     box-shadow: 0 10px 26px rgb(221 95 137 / 8%);
     font-weight: 800;
+    text-decoration: none;
     transition:
         transform 0.2s ease,
         border-color 0.2s ease,
         background 0.2s ease,
         color 0.2s ease;
+}
+
+.faq-panels-stack {
+    display: grid;
+    gap: 1.5rem;
 }
 
 .faq-tab svg {

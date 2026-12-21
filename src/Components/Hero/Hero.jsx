@@ -1,5 +1,5 @@
 import { LuArrowRight, LuSparkles } from 'react-icons/lu'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink } from 'react-router-dom'
 import { getLowestVariantPrice, parseListField, PRODUCT_PLACEHOLDER_IMAGE } from '../../utils/products'
 import './hero.css'
 
@@ -17,8 +17,7 @@ const getCardImage = (product) => {
   )
 }
 
-function Hero({ showcaseProducts = [], customProductPath = '/shop' }) {
-  const navigate = useNavigate()
+function Hero({ showcaseProducts = [], customProductPath = '/shop/custom-figurines' }) {
   const featuredList = showcaseProducts.slice(0, 3)
   const primaryShowcase = featuredList[0]
   const secondaryShowcases = featuredList.slice(1)
@@ -26,22 +25,22 @@ function Hero({ showcaseProducts = [], customProductPath = '/shop' }) {
   return (
     <section className="hero">
       <div className="hero-copy">
-        <small className="tag bold-700">✨ Handmade with Love</small>
+        <small className="tag bold-700">✨ Custom Chibi &amp; Resin Figurines · India</small>
         <h1 className="bold-800">
           Tiny figurines,
           <span className="gradient-text">big feelings</span>
         </h1>
         <p>
-          Adorable chibi figurines that capture your favorite characters, or
-          even yourself! Each piece is crafted with love and care in Kollam, India.
+          Personalized custom chibi figurines from your photo, 3D-printed chess sets,
+          and collectible resin gifts—handcrafted with care in Kollam, Kerala.
         </p>
         <div className="btn-container hero-actions">
-          <button className="primary" type="button" onClick={() => navigate('/shop')}>
+          <Link className="primary hero-cta-link" to="/shop">
             Shop Figurines <LuArrowRight aria-hidden="true" />
-          </button>
-          <button className="secondary" type="button" onClick={() => navigate(customProductPath)}>
+          </Link>
+          <Link className="secondary hero-cta-link" to={customProductPath}>
             <LuSparkles aria-hidden="true" /> Create Your Mini
-          </button>
+          </Link>
         </div>
       </div>
 
@@ -56,6 +55,8 @@ function Hero({ showcaseProducts = [], customProductPath = '/shop' }) {
             <img
               src={getCardImage(primaryShowcase)}
               alt={primaryShowcase.name}
+              width="640"
+              height="800"
               fetchPriority="high"
               decoding="async"
             />
@@ -78,6 +79,8 @@ function Hero({ showcaseProducts = [], customProductPath = '/shop' }) {
                   <img
                     src={getCardImage(item)}
                     alt={item.name}
+                    width="400"
+                    height="400"
                     loading="eager"
                     decoding="async"
                   />

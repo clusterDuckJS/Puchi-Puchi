@@ -27,6 +27,15 @@ import {
 import { supabase } from '../../utils/supabase'
 import ImageLightbox from '../../Components/ImageLightbox/ImageLightbox'
 import ProductCard from '../../Components/ProductCard/ProductCard'
+import SeoHead from '../../Components/SeoHead/SeoHead'
+import {
+  buildBreadcrumbSchema,
+  buildProductDescription,
+  buildProductSchema,
+  buildProductTitle,
+  getPrimaryProductImage,
+} from '../../utils/seo'
+import { getCategoryPath } from '../../utils/seoData'
 import {
   addItemToCart,
   CUSTOM_NOTES_MAX_LENGTH,
@@ -152,7 +161,7 @@ const StarRating = ({ rating }) => (
   </div>
 )
 
-function ProductReviews({ productId, productName, onStatsChange, onOpenAuth }) {
+function ProductReviews({ productId, productName, onStatsChange, onReviewsLoaded, onOpenAuth }) {
   const reviewImageInputRef = useRef(null)
   const formHeadingId = useId()
   const ratingGroupName = useId()
@@ -214,6 +223,7 @@ function ProductReviews({ productId, productName, onStatsChange, onOpenAuth }) {
             ? list.reduce((total, review) => total + Number(review.rating || 0), 0) / list.length
             : 0
           onStatsChange?.({ count: list.length, average: avg })
+          onReviewsLoaded?.(list)
         }
       } catch (error) {
         if (isCurrent) {
@@ -229,7 +239,7 @@ function ProductReviews({ productId, productName, onStatsChange, onOpenAuth }) {
 
     fetchReviews()
     return () => { isCurrent = false }
-  }, [productId, onStatsChange])
+  }, [productId, onStatsChange, onReviewsLoaded])
 
   const averageRating = reviews.length
     ? reviews.reduce((total, review) => total + Number(review.rating || 0), 0) / reviews.length
@@ -552,6 +562,7 @@ function ProductDetails() {
   const [reviewSummaries, setReviewSummaries] = useState({})
   const storeSettings = useStoreSettings()
   const [reviewStats, setReviewStats] = useState({ count: 0, average: 0 })
+  const [approvedReviews, setApprovedReviews] = useState([])
   const [quantity, setQuantity] = useState(1)
   const [selectedVariantId, setSelectedVariantId] = useState(null)
   const [selectedImageIndex, setSelectedImageIndex] = useState(0)
@@ -595,6 +606,7 @@ function ProductDetails() {
       setProduct(null)
       setProductError("")
       setReviewStats({ count: 0, average: 0 })
+      setApprovedReviews([])
 
       try {
         const data = await fetchProductDetailsByKey(productKey, {
@@ -624,17 +636,6 @@ function ProductDetails() {
       isCurrent = false
     }
   }, [productKey])
-
-  useEffect(() => {
-    if (!product?.name) return undefined
-
-    const previousTitle = document.title
-    document.title = `${product.name} | Puchi Puchi`
-
-    return () => {
-      document.title = previousTitle
-    }
-  }, [product?.name])
 
   useEffect(() => {
     return () => {
@@ -1306,8 +1307,35 @@ function ProductDetails() {
     hasDiscount && discountPercent > 0 ? { label: `${discountPercent}% OFF`, tone: "discount" } : null,
   ].filter(Boolean)
 
+  const canonicalPath = `/product/${product.slug || product.id}`
+  const customAvailable = storeSettings?.remainingSlots === undefined || storeSettings?.remainingSlots === null
+    ? true
+    : Number(storeSettings.remainingSlots) > 0
+  const productSeoJsonLd = [
+    buildProductSchema({
+      product,
+      canonicalUrl: canonicalPath,
+      reviews: approvedReviews,
+      customAvailable,
+    }),
+    buildBreadcrumbSchema([
+      { name: "Home", url: "/" },
+      { name: "Shop", url: "/shop" },
+      ...(categories.length > 0 ? [{ name: categories[0], url: getCategoryPath(categories[0]) }] : []),
+      { name: product.name, url: canonicalPath },
+    ]),
+  ]
+
   return (
     <main className={`product-details-page${showStickyCta ? " has-sticky-cta" : ""}`}>
+      <SeoHead
+        title={buildProductTitle(product)}
+        description={buildProductDescription(product)}
+        canonicalPath={canonicalPath}
+        image={getPrimaryProductImage(product)}
+        ogType="product"
+        jsonLd={productSeoJsonLd}
+      />
       <section className="product-details-section">
         <nav className="product-breadcrumb-bar" aria-label="Breadcrumb">
           <NavLink to="/shop" className="product-back-link">
@@ -1318,7 +1346,7 @@ function ProductDetails() {
           {categories.length > 0 && (
             <div className="product-breadcrumb-trail">
               <span aria-hidden="true">/</span>
-              <NavLink to={`/shop?category=${encodeURIComponent(categories[0].toLowerCase())}`}>
+              <NavLink to={getCategoryPath(categories[0])}>
                 {categories[0]}
               </NavLink>
               <span aria-hidden="true">/</span>
@@ -1344,6 +1372,8 @@ function ProductDetails() {
                   <img
                     src={image}
                     alt={product.name}
+                    width="900"
+                    height="900"
                     className="product-detail-image"
                     fetchPriority="high"
                     decoding="async"
@@ -1480,7 +1510,7 @@ function ProductDetails() {
                   {categories.map((cat) => (
                     <NavLink
                       key={cat}
-                      to={`/shop?category=${encodeURIComponent(cat.toLowerCase())}`}
+                      to={getCategoryPath(cat)}
                       className="product-category-pill"
                     >
                       {cat}
@@ -1502,7 +1532,7 @@ function ProductDetails() {
 
               <div className="product-price-block">
                 <div className="product-price-main">
-                  <h3>{formattedPrice}</h3>
+                  <p className="product-price-value">{formattedPrice}</p>
                   {hasDiscount && (
                     <>
                       <s className="product-price-original">{formattedRegularPrice}</s>
@@ -2083,6 +2113,7 @@ function ProductDetails() {
           productId={product.id}
           productName={product.name}
           onStatsChange={setReviewStats}
+          onReviewsLoaded={setApprovedReviews}
           onOpenAuth={() => {
             pendingAuthActionRef.current = null
             setOpenAuth(true)
@@ -2091,7 +2122,7 @@ function ProductDetails() {
 
         {relatedProducts.length > 0 && (
           <div className="related-products">
-            <h3>You Might Also Like</h3>
+            <h2>You Might Also Like</h2>
             <div className="related-products-grid">
               {relatedProducts.map((item) => (
                 <ProductCard

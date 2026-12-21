@@ -8,8 +8,8 @@
 
 .footer-content {
   display: grid;
-  grid-template-columns: minmax(16rem, 1.1fr) minmax(8rem, 0.45fr) minmax(8rem, 0.45fr);
-  gap: clamp(3rem, 12vw, 14rem);
+  grid-template-columns: minmax(16rem, 1.35fr) repeat(3, minmax(8rem, 0.55fr));
+  gap: clamp(2.5rem, 6vw, 5.5rem);
   align-items: start;
 }
 
@@ -66,7 +66,7 @@
   gap: 0.75rem;
 }
 
-.footer-nav h6 {
+.footer-nav-heading {
   margin-bottom: 0.3rem;
   color: #231519;
   font-size: 0.95rem;
@@ -110,7 +110,8 @@
   }
 
   .footer-content {
-    gap: 4rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.75rem;
   }
 }
 

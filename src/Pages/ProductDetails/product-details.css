@@ -410,7 +410,7 @@
     gap: 0.65rem;
 }
 
-.product-info-panel h3 {
+.product-info-panel .product-price-value {
     color: var(--color-primary-text);
     font-size: clamp(1.5rem, 2.6vw, 2rem);
     font-weight: 900;
@@ -1373,7 +1373,7 @@
     margin-top: 4.5rem;
 }
 
-.related-products h3 {
+.related-products h2 {
     margin-bottom: 2rem;
     color: #321528;
     font-size: clamp(1.25rem, 2vw, 1.55rem);

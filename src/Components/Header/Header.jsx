@@ -304,28 +304,27 @@ function Header({ profile, user }) {
           </search>
         )}
 
-        <div className={`header-menu ${storePaused ? "paused-menu" : ""} ${openMenu ? "open" : ""}`}>
-          {!storePaused ? (
-            <nav className="header-links">
-              <NavLink to="/" end className="nav-link" onClick={closeMobileMenu}>
-                Home
-              </NavLink>
-              <NavLink to="/shop" className="nav-link" onClick={closeMobileMenu}>
-                Shop
-              </NavLink>
-              <NavLink to="/gallery" className="nav-link" onClick={closeMobileMenu}>
-                Gallery
-              </NavLink>
-              <NavLink to="/about" className="nav-link" onClick={closeMobileMenu}>
-                About
-              </NavLink>
-              <NavLink to="/faq" className="nav-link" onClick={closeMobileMenu}>
-                FAQ
-              </NavLink>
-            </nav>
-          ) : (
-            <div className="header-paused-spacer" aria-hidden="true" />
-          )}
+        <div className={`header-menu ${openMenu ? "open" : ""}`}>
+          <nav className="header-links">
+            <NavLink to="/" end className="nav-link" onClick={closeMobileMenu}>
+              Home
+            </NavLink>
+            <NavLink to="/shop" className="nav-link" onClick={closeMobileMenu}>
+              Shop
+            </NavLink>
+            <NavLink to="/gallery" className="nav-link" onClick={closeMobileMenu}>
+              Gallery
+            </NavLink>
+            <NavLink to="/guides" className="nav-link" onClick={closeMobileMenu}>
+              Guides
+            </NavLink>
+            <NavLink to="/about" className="nav-link" onClick={closeMobileMenu}>
+              About
+            </NavLink>
+            <NavLink to="/faq" className="nav-link" onClick={closeMobileMenu}>
+              FAQ
+            </NavLink>
+          </nav>
 
           <div className="header-account">
             {!storePaused && (

@@ -7,6 +7,7 @@ import { isTimeoutError, withRequestTimeout } from "../../utils/request"
 import { useStoreSettings } from "../../utils/storeSettings"
 import { supabase } from "../../utils/supabase"
 import { trackPurchase } from "../../utils/analytics"
+import SeoHead from "../../Components/SeoHead/SeoHead"
 import "./payment-status.css"
 
 const MAX_AUTO_POLLS = 3
@@ -155,6 +156,12 @@ function PaymentStatus() {
 
   return (
     <main className="payment-status-page">
+      <SeoHead
+        title="Payment Status | Puchi Puchi"
+        description="Check your order payment status."
+        canonicalPath="/payment-status"
+        noindex
+      />
       <section className="payment-status-card">
         {loading && (
           <>

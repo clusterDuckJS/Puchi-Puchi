@@ -1,6 +1,14 @@
-import './about.css'
 import { LuHeart, LuIndianRupee, LuSparkles, LuStar } from 'react-icons/lu'
+import { Link } from 'react-router-dom'
 import LOGO from '../../assets/puchi_logo_tran.svg'
+import SeoHead from '../../Components/SeoHead/SeoHead'
+import { buildBreadcrumbSchema } from '../../utils/seo'
+import './about.css'
+
+const ABOUT_BREADCRUMBS = buildBreadcrumbSchema([
+  { name: "Home", url: "/" },
+  { name: "About", url: "/about" },
+])
 
 function About() {
   const story = [
@@ -38,8 +46,15 @@ function About() {
 
   return (
     <main className="about-page">
+      <SeoHead
+        title="Our Story | Handmade Resin Figurines in Kollam | Puchi Puchi"
+        description="Meet the maker behind Puchi Puchi—a one-person handmade resin figurine studio in Kollam, Kerala crafting custom chibi minis on Mars and Saturn printers."
+        canonicalPath="/about"
+        jsonLd={ABOUT_BREADCRUMBS}
+      />
+
       <section className="about-hero">
-        <img className="about-logo" src={LOGO} alt="Puchi Puchi" />
+        <img className="about-logo" src={LOGO} alt="Puchi Puchi" width="96" height="96" />
 
         <h1 className="bold-800 center">Our Story</h1>
         <p className="about-subtitle center">
@@ -50,6 +65,15 @@ function About() {
           {story.map((paragraph) => (
             <p key={paragraph}>{paragraph}</p>
           ))}
+          <p>
+            <Link to="/shop/custom-figurines" style={{ color: 'var(--color-primary-text)', fontWeight: 800 }}>
+              Explore custom figurines
+            </Link>{" "}
+            or{" "}
+            <Link to="/guides/how-custom-resin-figurines-are-made" style={{ color: 'var(--color-primary-text)', fontWeight: 800 }}>
+              see how every mini is made step by step
+            </Link>.
+          </p>
         </article>
       </section>
 
@@ -71,8 +95,8 @@ function About() {
 
       <section className="about-quote-wrap" aria-label="Puchi Puchi quote">
         <blockquote>
-          <p>"I sacrificed my dining table so your shelves could look awesome."</p>
-          <cite>— Just Me & My Printers 💖</cite>
+          <p>&ldquo;I sacrificed my dining table so your shelves could look awesome.&rdquo;</p>
+          <cite>— Just Me &amp; My Printers 💖</cite>
         </blockquote>
       </section>
     </main>

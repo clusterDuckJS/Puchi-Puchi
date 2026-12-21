@@ -18,6 +18,7 @@ import {
   LuWandSparkles,
 } from "react-icons/lu";
 import { NavLink, useNavigate, useSearchParams } from "react-router-dom";
+import SeoHead from "../../Components/SeoHead/SeoHead";
 import { formatCartPrice, parseCartListField } from "../../utils/cart";
 import { getLowestVariantPrice, getSelectedAddOnList, PRODUCT_PLACEHOLDER_IMAGE } from "../../utils/products";
 import {
@@ -998,6 +999,12 @@ function Profile({ user, profile, onProfileUpdated }) {
 
   return (
     <main className="profile-page">
+      <SeoHead
+        title="My Account | Puchi Puchi"
+        description="Manage your Puchi Puchi orders, wishlist, and addresses."
+        canonicalPath="/profile"
+        noindex
+      />
       <section className="profile-shell">
         <header className="profile-hero">
           <h1>My Account <span aria-hidden="true">✨</span></h1>
